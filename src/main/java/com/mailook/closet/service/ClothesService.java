@@ -5,12 +5,13 @@ import java.io.IOException;
 import java.net.URLConnection;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
 
-import org.springframework.core.io.FileSystemResource;
-import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.MediaTypeFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
@@ -44,7 +45,9 @@ public class ClothesService {
         return clothesDao.findAllByUserId(userId, category, storageStatus);
     }
 
-    public Resource findPhoto(long userId, long clothesId) {
+    public record Photo(MediaType contentType, byte[] bytes) {}
+
+    public Photo findPhoto(long userId, long clothesId) {
         String imageUrl = clothesDao.findImageUrl(userId, clothesId);
         // 등록할 때 만든 사용자별 상대 경로와 파일 이름만 허용한다.
         if (imageUrl == null || !imageUrl.matches(userId + "/photo-[0-9]+\\.(jpg|png|gif)")) {
@@ -56,7 +59,15 @@ public class ClothesService {
         if (Files.isSymbolicLink(directory) || !Files.isRegularFile(photo, LinkOption.NOFOLLOW_LINKS)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "옷 사진을 찾을 수 없습니다.");
         }
-        return new FileSystemResource(photo);
+        try {
+            MediaType contentType = MediaTypeFactory.getMediaType(photo.getFileName().toString())
+                    .orElse(MediaType.APPLICATION_OCTET_STREAM);
+            return new Photo(contentType, Files.readAllBytes(photo));
+        } catch (NoSuchFileException exception) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "옷 사진을 찾을 수 없습니다.", exception);
+        } catch (IOException exception) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "옷 사진을 읽을 수 없습니다.", exception);
+        }
     }
 
     private Path photoDirectory(long userId) {
