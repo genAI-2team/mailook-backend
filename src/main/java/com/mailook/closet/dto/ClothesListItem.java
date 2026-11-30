@@ -18,5 +18,5 @@ public class ClothesListItem {
     private final BigDecimal clo;    // 따뜻함 표시의 기준이 되는 단열값. 값이 없으면 null
     private final String imageUrl;   // 인증이 필요한 사진 조회 주소. 사진이 없으면 null
     private final StorageStatus storageStatus; // 대표 옷의 보관 상태
-    private final Long storageLocationId; // 대표 옷의 보관 위치 ID. 지정하지 않았으면 null
+    private final String storageLocationName; // 보관 위치 이름. 지정하지 않았으면 null
 }
