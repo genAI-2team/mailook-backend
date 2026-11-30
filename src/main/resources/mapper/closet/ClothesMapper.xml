@@ -9,7 +9,7 @@
             <arg name="clo" column="clo" javaType="java.math.BigDecimal"/>
             <arg name="imageUrl" column="image_url" javaType="java.lang.String"/>
             <arg name="storageStatus" column="storage_status" javaType="com.mailook.closet.enums.StorageStatus"/>
-            <arg name="storageLocationId" column="storage_location_id" javaType="java.lang.Long"/>
+            <arg name="storageLocationName" column="storage_location_name" javaType="java.lang.String"/>
         </constructor>
     </resultMap>
 
@@ -18,7 +18,7 @@
                CASE WHEN NULLIF(c.image_url, '') IS NOT NULL
                     THEN CONCAT('/api/clothes/', c.clothes_id, '/photo')
                END AS image_url,
-               c.storage_status, s.storage_location_id
+               c.storage_status, s.name AS storage_location_name
         FROM (
             SELECT clothes_id, user_id, name, category, clo, image_url, storage_status, storage_location_id,
                    ROW_NUMBER() OVER (
