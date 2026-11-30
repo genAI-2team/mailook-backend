@@ -2,11 +2,9 @@ package com.mailook.closet.controller;
 
 import java.util.List;
 
-import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.MediaTypeFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -50,17 +48,18 @@ public class ClothesController {
         return clothesService.findAll(userId.longValue(), category, storageStatus);
     }
 
+    // 로그인한 사용자가 소유한 옷 한 벌의 사진 파일을 조회한다.
     @GetMapping("/{clothesId}/photo")
-    public ResponseEntity<Resource> getClothesPhoto(
+    public ResponseEntity<byte[]> getClothesPhoto(
             @PathVariable("clothesId") long clothesId, @AuthenticationPrincipal Jwt jwt) {
         if (jwt == null || !(jwt.getClaim("userId") instanceof Number userId)) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "다시 로그인해 주세요.");
         }
-        Resource photo = clothesService.findPhoto(userId.longValue(), clothesId);
+        ClothesService.Photo photo = clothesService.findPhoto(userId.longValue(), clothesId);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .contentType(MediaTypeFactory.getMediaType(photo).orElse(MediaType.APPLICATION_OCTET_STREAM))
-                .body(photo);
+                .contentType(photo.contentType())
+                .body(photo.bytes());
     }
 
     // 옷 상세 조회
