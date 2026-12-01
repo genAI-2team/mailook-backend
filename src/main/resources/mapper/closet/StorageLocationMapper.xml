@@ -28,4 +28,11 @@
         WHERE user_id = #{userId} AND storage_location_id = #{storageLocationId}
           AND deleted_at IS NULL
     </select>
+
+    <update id="update">
+        UPDATE storage_locations
+        SET name = #{name}
+        WHERE user_id = #{userId} AND storage_location_id = #{storageLocationId}
+          AND deleted_at IS NULL
+    </update>
 </mapper>

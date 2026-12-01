@@ -13,8 +13,10 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
@@ -26,14 +28,15 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.mailook.closet.dto.ClothesCreateRequest;
 import com.mailook.closet.dto.ClothesListItem;
+import com.mailook.closet.dto.ClothesPieceCreateRequest;
 import com.mailook.closet.dto.ClothesResponse;
+import com.mailook.closet.dto.StorageUpdateRequest;
 import com.mailook.closet.enums.ClothesCategory;
 import com.mailook.closet.enums.StorageStatus;
 import com.mailook.closet.service.ClothesService;
 import com.mailook.global.exception.BusinessException;
 import com.mailook.global.exception.ErrorCode;
 import com.mailook.global.exception.GlobalExceptionHandler.ErrorResponse;
-
 import lombok.extern.slf4j.Slf4j;
 
 /** 옷장 API 요청을 받아 로그인한 사용자 기준으로 ClothesService를 호출한다. */
@@ -65,17 +68,12 @@ public class ClothesController {
         return successResponse(clothesService.findDetail(requireUserId(jwt), clothesId));
     }
 
-    // 사진을 분류한다. clothesId가 없으면 등록 전 미리보기 결과만 반환한다.
+    // 등록 전 사진을 분류해 미리보기 결과를 반환한다.
     @PostMapping(path = "/classify", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public Map<String, Object> classifyClothes(
             @RequestPart("image") MultipartFile image,
-            @RequestParam(name = "clothesId", required = false) Long clothesId,
             @AuthenticationPrincipal Jwt jwt) {
-        long userId = requireUserId(jwt);
-        if (clothesId != null) {
-            // 기존 옷 ID를 함께 보내면 재분류한 값을 해당 옷에 저장한다.
-            return successResponse(clothesService.reclassifyClothes(userId, clothesId, image));
-        }
+        requireUserId(jwt);
         return successResponse(clothesService.classifyClothes(image));
     }
 
@@ -144,12 +142,14 @@ public class ClothesController {
     //     return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
     // }
 
-    // 주소의 clothesId에 해당하는 옷을 복사한다.
+    // 요청 목록에 있는 보관 위치마다 원본 옷을 한 벌씩 복사한다.
     @PostMapping("/{clothesId}/copy")
     public ResponseEntity<Map<String, Object>> copyClothes(
-            @PathVariable("clothesId") long clothesId, @AuthenticationPrincipal Jwt jwt) {
-        Long copiedClothesId = clothesService.copyClothes(requireUserId(jwt), clothesId);
-        // 새 옷이 생성됐음을 201로 알리고, 응답의 data에 새 옷 ID를 담는다.
+            @PathVariable("clothesId") long clothesId,
+            @RequestBody List<ClothesPieceCreateRequest> pieces,
+            @AuthenticationPrincipal Jwt jwt) {
+        Long copiedClothesId = clothesService.copyClothes(requireUserId(jwt), clothesId, pieces);
+        // 복사한 옷 중 첫 번째 벌의 ID를 반환한다.
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(successResponse(Map.of("clothesId", copiedClothesId)));
     }
@@ -166,11 +166,14 @@ public class ClothesController {
     }
 
     // 옷 보관 정보 변경
-    // @PatchMapping("/{clothesId}/storage")
-    // public ResponseEntity<Void> updateClothesStorage(@PathVariable("clothesId") Long clothesId) {
-    //     // TODO: 보관 정보 요청 DTO 정의 및 변경 서비스 연결
-    //     return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
-    // }
+    @PatchMapping("/{clothesId}/storage")
+    public Map<String, Object> updateClothesStorage(
+            @PathVariable("clothesId") long clothesId,
+            @RequestBody StorageUpdateRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        return successResponse(clothesService.updateClothesStorage(requireUserId(jwt), clothesId,
+                request.isLocationSpecified(), request.getStorageLocationId(), request.getStorageStatus()));
+    }
 
     // 옷 태그 수정
     // @PutMapping("/{clothesId}/tags")
