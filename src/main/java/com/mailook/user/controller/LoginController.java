@@ -107,6 +107,8 @@ public class LoginController {
         response.setUserId(dbLogin.getUserId());
         response.setEmail(dbLogin.getEmail());
         response.setNickname(dbLogin.getNickname());
+        // [2026-12-01] 로그인 응답에서 DB 기준 HOME 여부를 전달해 화면 이동을 결정한다.
+        response.setHasHome(loginService.hasHome(dbLogin.getUserId()));
         // 9. DB 회원의 email·userId를 사용하여 JwtProvider가 HS256 서명 JWT를 생성한다.
         // 서명 키는 application.properties의 jwt.secret=${JWT_SECRET} 설정을 통해 주입된다.
         // 비밀번호는 JWT에 넣지 않는다. 생성된 문자열을 응답의 accessToken에 담는다.
