@@ -68,12 +68,17 @@ public class ClothesController {
         return successResponse(clothesService.findDetail(requireUserId(jwt), clothesId));
     }
 
-    // 등록 전 사진을 분류해 미리보기 결과를 반환한다.
+    // 사진을 분류한다. clothesId가 없으면 등록 전 미리보기 결과만 반환한다.
     @PostMapping(path = "/classify", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public Map<String, Object> classifyClothes(
             @RequestPart("image") MultipartFile image,
+            @RequestParam(name = "clothesId", required = false) Long clothesId,
             @AuthenticationPrincipal Jwt jwt) {
-        requireUserId(jwt);
+        long userId = requireUserId(jwt);
+        if (clothesId != null) {
+            // 기존 옷 ID를 함께 보내면 재분류한 값을 해당 옷에 저장한다.
+            return successResponse(clothesService.reclassifyClothes(userId, clothesId, image));
+        }
         return successResponse(clothesService.classifyClothes(image));
     }
 
@@ -146,9 +151,12 @@ public class ClothesController {
     @PostMapping("/{clothesId}/copy")
     public ResponseEntity<Map<String, Object>> copyClothes(
             @PathVariable("clothesId") long clothesId,
-            @RequestBody List<ClothesPieceCreateRequest> pieces,
+            @RequestBody(required = false) List<ClothesPieceCreateRequest> pieces,
             @AuthenticationPrincipal Jwt jwt) {
-        Long copiedClothesId = clothesService.copyClothes(requireUserId(jwt), clothesId, pieces);
+        long userId = requireUserId(jwt);
+        Long copiedClothesId = pieces == null
+                ? clothesService.copyClothes(userId, clothesId)
+                : clothesService.copyClothes(userId, clothesId, pieces);
         // 복사한 옷 중 첫 번째 벌의 ID를 반환한다.
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(successResponse(Map.of("clothesId", copiedClothesId)));
