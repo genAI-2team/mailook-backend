@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 장소·일정 설정 로직 — 2026-11-30 15:11 KST.
+     5. 실제 테이블은 public.places / public.place_schedules이며 삭제는 deleted_at으로 처리한다. -->
+<mapper namespace="com.mailook.place.dao.PupdateDAO">
+    <resultMap id="placeWithDays" type="com.mailook.place.entity.Pupdate" autoMapping="true">
+        <id property="placeId" column="place_id" />
+        <collection property="days" column="place_id" select="selectDays" />
+    </resultMap>
+    <!-- 5-1. JWT 회원을 DB와 대조하고 같은 회원의 동시 저장을 순서대로 처리한다. -->
+    <select id="lockActiveUser" resultType="java.lang.Long">
+        SELECT user_id FROM public.users
+        WHERE user_id = #{userId} AND email = #{email} AND status = 'ACTIVE' FOR UPDATE
+    </select>
+    <!-- 5-2. 본인의 삭제되지 않은 장소만 조회하고 HOME을 먼저 표시한다. -->
+    <select id="selectMyPlaces" resultMap="placeWithDays">
+        SELECT * FROM public.places WHERE user_id = #{userId} AND deleted_at IS NULL
+        ORDER BY CASE WHEN place_type = 'HOME' THEN 0 ELSE 1 END, place_id
+    </select>
+    <select id="selectDays" resultType="com.mailook.global.enums.DayOfWeek">
+        SELECT day_of_week FROM public.place_schedules WHERE place_id = #{placeId} AND deleted_at IS NULL
+        ORDER BY CASE day_of_week WHEN 'MON' THEN 1 WHEN 'TUE' THEN 2 WHEN 'WED' THEN 3
+            WHEN 'THU' THEN 4 WHEN 'FRI' THEN 5 WHEN 'SAT' THEN 6 ELSE 7 END
+    </select>
+    <select id="selectOwnedPlace" resultType="com.mailook.place.entity.Pupdate">
+        SELECT * FROM public.places WHERE place_id = #{placeId} AND user_id = #{userId}
+            AND deleted_at IS NULL FOR UPDATE
+    </select>
+    <!-- 5-3. 새 ACTIVITY를 등록하고 생성된 place_id를 entity에 돌려준다. 이름 중복을 제한하지 않는다. -->
+    <insert id="insertPlace" useGeneratedKeys="true" keyProperty="placeId" keyColumn="place_id">
+        INSERT INTO public.places (user_id, place_type, name, address, latitude, longitude,
+            depart_time, arrive_time, leave_time, environment, indoor_temp)
+        VALUES (#{userId}, #{placeType}, #{name}, #{address}, #{latitude}, #{longitude},
+            #{departTime,jdbcType=TIME}, #{arriveTime,jdbcType=TIME}, #{leaveTime,jdbcType=TIME},
+            #{environment,jdbcType=VARCHAR}, #{indoorTemp,jdbcType=VARCHAR})
+    </insert>
+    <update id="updatePlace">
+        UPDATE public.places SET name = #{name}, address = #{address}, latitude = #{latitude}, longitude = #{longitude},
+            depart_time = #{departTime,jdbcType=TIME}, arrive_time = #{arriveTime,jdbcType=TIME},
+            leave_time = #{leaveTime,jdbcType=TIME}, environment = #{environment,jdbcType=VARCHAR},
+            indoor_temp = #{indoorTemp,jdbcType=VARCHAR}, updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId} AND place_id = #{placeId} AND deleted_at IS NULL
+    </update>
+    <!-- 5-4. 기존 활성 요일을 보존한 채 제외하고 선택한 요일만 다시 활성화한다. -->
+    <update id="retireSchedules">
+        UPDATE public.place_schedules SET deleted_at = CURRENT_TIMESTAMP
+        WHERE place_id = #{placeId} AND deleted_at IS NULL
+    </update>
+    <insert id="restoreSchedules">
+        INSERT INTO public.place_schedules (place_id, day_of_week) VALUES
+        <foreach collection="days" item="day" separator=",">(#{placeId}, #{day})</foreach>
+        ON CONFLICT (place_id, day_of_week) DO UPDATE SET deleted_at = NULL
+    </insert>
+    <!-- 5-5. 실제 DELETE는 하지 않는다. SQL에서도 HOME 삭제를 차단한다. -->
+    <update id="deletePlace">
+        UPDATE public.places SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId} AND place_id = #{placeId} AND place_type = 'ACTIVITY' AND deleted_at IS NULL
+    </update>
+</mapper>

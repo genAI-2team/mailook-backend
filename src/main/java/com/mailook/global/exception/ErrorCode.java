@@ -35,6 +35,7 @@ public enum ErrorCode {
     // 로그인 ID 혹은 PW가 올바르지 않을 때
     INVALID_LOGIN_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일과 패스워드를 다시 확인해주세요."),
     USER_WITHDRAWN(HttpStatus.FORBIDDEN, "이미 탈퇴한 회원입니다."),
+    USER_DORMANT(HttpStatus.FORBIDDEN, "휴면상태인 회원입니다."),
     // [변경 전 — 2026-11-27] 미가입 전용 오류 코드가 없었다.
     // [변경 후 — 2026-11-27] 이메일에 해당하는 회원이 없을 때 반환한다.
     USER_NOT_REGISTERED(HttpStatus.UNAUTHORIZED, "미 가입회원입니다. 계정을 등록 하시기 바랍니다."),
