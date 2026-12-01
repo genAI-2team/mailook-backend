@@ -15,10 +15,17 @@ import com.mailook.user.entity.Login;
 public class Loginservice {
     public static final String WRONG_CREDENTIALS = "이메일 또는 비밀번호가 틀립니다.";
     private final LoginDAO loginDAO;
+    private final com.mailook.place.dao.PlaceDAO placeDAO;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
-    public Loginservice(LoginDAO loginDAO) {
+    public Loginservice(LoginDAO loginDAO, com.mailook.place.dao.PlaceDAO placeDAO) {
         this.loginDAO = loginDAO;
+        this.placeDAO = placeDAO;
+    }
+
+    // [2026-12-01] 입력한 ID가 아닌 인증 완료된 DB 회원 ID로 HOME 한 곳의 존재 여부를 확인한다.
+    public boolean hasHome(Long authenticatedUserId) {
+        return placeDAO.selectHome(authenticatedUserId) != null;
     }
 
     /** 이메일로 사용자를 조회한 뒤 저장된 BCrypt 해시로 비밀번호를 확인한다. */

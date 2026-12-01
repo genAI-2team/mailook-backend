@@ -11,4 +11,6 @@ public class LoginReponse {
     private Long userId;
     private String email;  
     private String nickname;
+    // 로그인 회원의 삭제되지 않은 HOME 존재 여부. false이면 기본 정보 보완이 필요하다.
+    private Boolean hasHome;
 }
