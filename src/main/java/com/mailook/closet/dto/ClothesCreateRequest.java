@@ -13,8 +13,7 @@ import lombok.NoArgsConstructor;
 
 /**
  * 옷 등록 시 multipart 요청의 data 부분으로 받는 옷 정보.
- * 사진 파일은 image 부분으로 따로 받고, 서버가 파일을 저장한 뒤 경로를
- * Clothes 엔티티의 imageUrl에 설정하므로 이 DTO에는 imageUrl 필드가 없다.
+ * 사진은 브라우저에 저장하며, photoKey로 해당 사진을 찾는다.
  */
 @Data 
 @AllArgsConstructor 
@@ -22,6 +21,7 @@ import lombok.NoArgsConstructor;
 public class ClothesCreateRequest {
     private Long clothesId;
     private Long userId;
+    private String photoKey;
 
     private String name;  //옷 이름
     private ClothesCategory category;   // 옷 종류 - 큰 카테고리

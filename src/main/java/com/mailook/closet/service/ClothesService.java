@@ -7,7 +7,12 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -18,68 +23,219 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.mailook.closet.dao.ClothesDao;
 import com.mailook.closet.dao.StorageLocationDao;
+import com.mailook.closet.dto.ClothesClassification;
 import com.mailook.closet.dto.ClothesCreateRequest;
 import com.mailook.closet.dto.ClothesListItem;
+import com.mailook.closet.dto.ClothesPhotoResponse;
 import com.mailook.closet.dto.ClothesPieceCreateRequest;
 import com.mailook.closet.entity.Clothes;
+import com.mailook.closet.entity.StorageLocation;
 import com.mailook.closet.enums.ClothesCategory;
 import com.mailook.closet.enums.StorageStatus;
+import com.mailook.global.exception.BusinessException;
+import com.mailook.global.exception.ErrorCode;
 
 import lombok.extern.slf4j.Slf4j;
 
-/** 옷 등록, 수정, 삭제를 처리하고 등록 시 사진과 보관 위치를 함께 관리한다. */
+/** 사용자별 옷 목록과 사진을 조회하고, 새 옷을 사진 및 보관 위치와 함께 등록한다. */
 @Service 
 
 @Slf4j 
 public class ClothesService {
-    private final ClothesDao clothesDao;
-    private final StorageLocationDao storageLocationDao;
+    // 클라우드 주소를 내려주기 전까지 프런트의 public 폴더에 있는 이미지를 사용한다.
+    private static final String TEMP_PHOTO_URL = "/images/login-outfit.png";
+    private static final String LOCAL_PHOTO_PREFIX = "local-storage:";
+    private static final Pattern PHOTO_KEY = Pattern.compile(
+            "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
-    /** 옷 저장과 보관 위치 확인에 사용하는 DAO를 주입받는다. */
-    public ClothesService(ClothesDao clothesDao, StorageLocationDao storageLocationDao) {
+    private final ClothesDao clothesDao; // 옷과 사진 저장 경로를 조회하고 등록한다.
+    private final StorageLocationDao storageLocationDao; // 보관 위치가 사용자 소유인지 확인한다.
+
+    private final ClothesPhotoClassifier clothesClassifier;
+
+    public ClothesService(ClothesDao clothesDao, StorageLocationDao storageLocationDao,
+            ClothesPhotoClassifier clothesClassifier) {
         this.clothesDao = clothesDao;
         this.storageLocationDao = storageLocationDao;
+        this.clothesClassifier = clothesClassifier;
     }
 
+    /** 카테고리와 보관 상태로 사용자의 옷을 조회해 목록 응답으로 변환한다. */
     public List<ClothesListItem> findAll(long userId, ClothesCategory category, StorageStatus storageStatus) {
-        return clothesDao.findAllByUserId(userId, category, storageStatus);
-    }
-
-    public record Photo(MediaType contentType, byte[] bytes) {}
-
-    public Photo findPhoto(long userId, long clothesId) {
-        String imageUrl = clothesDao.findImageUrl(userId, clothesId);
-        // 등록할 때 만든 사용자별 상대 경로와 파일 이름만 허용한다.
-        if (imageUrl == null || !imageUrl.matches(userId + "/photo-[0-9]+\\.(jpg|png|gif)")) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "옷 사진을 찾을 수 없습니다.");
+        List<Clothes> clothes = clothesDao.findAllByUserId(userId, category, storageStatus);
+        if (clothes.isEmpty()) {
+            return List.of();
         }
 
+        // 보관 위치는 한 번에 조회한 뒤 ID로 이름을 찾는다.
+        Map<Long, String> locationNames = new HashMap<>();
+        for (StorageLocation location : storageLocationDao.findAllByUserId(userId)) {
+            locationNames.put(location.getStorageLocationId(), location.getName());
+        }
+        List<ClothesListItem> items = new ArrayList<>(clothes.size());
+        for (Clothes item : clothes) {
+            items.add(new ClothesListItem(
+                    item.getClothesId(),
+                    item.getName(),
+                    item.getCategory(),
+                    item.getClo(),
+                    displayPhotoUrl(item.getImageUrl()),
+                    item.getStorageStatus(),
+                    locationNames.get(item.getStorageLocationId()),
+                    browserPhotoKey(item.getImageUrl())));
+        }
+        return items;
+    }
+
+    /** 저장된 사진 경로를 화면용 주소로 바꾼다. 클라우드 연결 시 이곳에서 표시할 URL을 만든다. */
+    private String displayPhotoUrl(String storedImagePath) {
+        if (storedImagePath == null || storedImagePath.isBlank()) {
+            return null;
+        }
+        return TEMP_PHOTO_URL;
+    }
+
+    private String browserPhotoKey(String imageUrl) {
+        return imageUrl != null && imageUrl.startsWith(LOCAL_PHOTO_PREFIX)
+                ? imageUrl.substring(LOCAL_PHOTO_PREFIX.length()) : null;
+    }
+
+    /** 사용자 소유의 옷을 조회해 보관 위치 이름과 화면용 사진 주소를 포함한 상세 응답을 만든다. */
+    public Map<String, Object> findDetail(long userId, long clothesId) {
+        Clothes clothes = findOwnedClothes(userId, clothesId);
+        StorageLocation location = findStorageLocation(userId, clothes.getStorageLocationId());
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("clothesId", clothes.getClothesId());
+        detail.put("name", clothes.getName());
+        detail.put("category", clothes.getCategory());
+        detail.put("subType", clothes.getSubType());
+        detail.put("material", clothes.getMaterial());
+        detail.put("clo", clothes.getClo());
+        detail.put("neckCover", clothes.isNeckCover());
+        detail.put("breathability", clothes.getBreathability());
+        detail.put("storageLocationId", location == null ? null : location.getStorageLocationId());
+        detail.put("storageLocationName", location == null ? null : location.getName());
+        detail.put("storageStatus", clothes.getStorageStatus());
+        detail.put("imageUrl", displayPhotoUrl(clothes.getImageUrl()));
+        detail.put("photoKey", browserPhotoKey(clothes.getImageUrl()));
+        return detail;
+    }
+
+    /** 같은 그룹에 옷 한 벌을 추가하고 새 옷 ID를 반환한다. 사진 파일은 공유한다. */
+    public Long copyClothes(long userId, long clothesId) {
+        Clothes clothes = findOwnedClothes(userId, clothesId);
+        if (clothes.getSameGroupId() == null) {
+            clothes.setSameGroupId(clothes.getClothesId());
+        }
+        if (findStorageLocation(userId, clothes.getStorageLocationId()) == null) {
+            clothes.setStorageLocationId(null);
+        }
+        // 기존 등록 쿼리가 새 옷 ID를 발급하고 원본 사진 경로와 그룹 ID를 그대로 저장한다.
+        clothesDao.insert(clothes);
+        return clothes.getClothesId();
+    }
+
+    /** 상세·복사·재분류에 사용할 사용자 소유의 삭제되지 않은 옷을 조회한다. */
+    private Clothes findOwnedClothes(long userId, long clothesId) {
+        Clothes clothes = clothesDao.findByUserIdAndClothesId(userId, clothesId);
+        if (clothes == null) {
+            throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, null);
+        }
+        return clothes;
+    }
+
+    /** 지정된 보관 위치가 이 사용자의 활성 위치인 경우에만 반환한다. */
+    private StorageLocation findStorageLocation(long userId, Long storageLocationId) {
+        if (storageLocationId == null) {
+            return null;
+        }
+        return storageLocationDao.findById(userId, storageLocationId);
+    }
+
+    /** 등록 전 미리보기용으로 첨부 사진을 AI에 보내고, 결과만 반환한다. */
+    public ClothesClassification classifyClothes(MultipartFile image) {
+        MediaType contentType = MediaType.parseMediaType(validatePhoto(image));
+        try {
+            return clothesClassifier.classify(contentType, image.getBytes());
+        } catch (IOException exception) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "옷 사진을 읽을 수 없습니다.", exception);
+        }
+    }
+
+    /** 등록된 옷의 저장 사진을 다시 분류하고 해당 옷의 분류값을 갱신한다. */
+    public ClothesClassification reclassifyClothes(long userId, long clothesId) {
+        return reclassifyClothes(userId, clothesId, null);
+    }
+
+    public ClothesClassification reclassifyClothes(long userId, long clothesId, MultipartFile image) {
+        Clothes clothes = findOwnedClothes(userId, clothesId);
+        // 사용자가 직접 고친 분류값을 보호한다.
+        if (clothes.isUserEdited()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "직접 수정한 옷은 다시 분류할 수 없습니다.");
+        }
+
+        String imageUrl = clothes.getImageUrl();
+        ClothesClassification result;
+        if (image != null) {
+            result = classifyClothes(image);
+        } else {
+            if (browserPhotoKey(imageUrl) != null) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "브라우저에 저장된 옷 사진을 첨부해 주세요.", null);
+            }
+            ClothesPhotoResponse photo = readPhoto(userId, imageUrl);
+            result = clothesClassifier.classify(photo.getContentType(), photo.getBytes());
+        }
+        // AI 호출 중 사진 경로가 바뀌거나, 옷이 삭제 또는 직접 수정되면 갱신하지 않는다.
+        if (clothesDao.updateClassification(userId, clothesId, imageUrl, result) == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "분류 도중 옷 정보가 변경되었습니다.");
+        }
+        return result;
+    }
+
+    /** 소유권 확인을 마친 옷의 저장 경로에서 사진 파일을 읽는다. */
+    private ClothesPhotoResponse readPhoto(long userId, String imageUrl) {
+        // 등록할 때 만든 사용자별 상대 경로와 파일 이름만 허용한다.
+        if (imageUrl == null || !imageUrl.matches(userId + "/photo-[0-9]+\\.(jpg|png|gif)")) {
+            throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, "옷 사진을 찾을 수 없습니다.", null);
+        }
+
+        // 사용자 폴더에서 파일을 찾고 심볼릭 링크와 일반 파일이 아닌 항목을 거른다.
         Path directory = photoDirectory(userId);
         Path photo = directory.resolve(imageUrl.substring(imageUrl.indexOf('/') + 1));
         if (Files.isSymbolicLink(directory) || !Files.isRegularFile(photo, LinkOption.NOFOLLOW_LINKS)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "옷 사진을 찾을 수 없습니다.");
+            throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, "옷 사진을 찾을 수 없습니다.", null);
         }
+        // 확장자로 응답 형식을 정하고 파일 내용을 바이트 배열로 읽는다.
         try {
+            // 파일 이름의 확장자로 응답에 넣을 이미지 형식을 찾는다. 예를 들어 .png는 image/png다.
             MediaType contentType = MediaTypeFactory.getMediaType(photo.getFileName().toString())
+                    // 형식을 찾지 못하면 일반 파일 데이터 형식을 사용한다.
                     .orElse(MediaType.APPLICATION_OCTET_STREAM);
-            return new Photo(contentType, Files.readAllBytes(photo));
+            return new ClothesPhotoResponse(contentType, Files.readAllBytes(photo));
         } catch (NoSuchFileException exception) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "옷 사진을 찾을 수 없습니다.", exception);
+            // 파일을 읽으려는 시점에 사진이 없으면 404를 반환한다.
+            throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, "옷 사진을 찾을 수 없습니다.", exception);
         } catch (IOException exception) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "옷 사진을 읽을 수 없습니다.", exception);
+            // 그 외의 파일 읽기 오류는 서버 오류인 500으로 응답한다.
+            throw new BusinessException(ErrorCode.CLOTHES_LOAD_FAILED, "옷 사진을 읽을 수 없습니다.", exception);
         }
     }
 
+    /** 서버 실행 계정의 홈 디렉터리 아래에 있는 사용자별 사진 폴더 경로를 만든다. */
     private Path photoDirectory(long userId) {
         return Path.of(System.getProperty("user.home"), ".mailook", "clothes-photos", Long.toString(userId));
     }
 
-    /** 인증된 사용자의 옷 한 벌 또는 여러 벌을 첨부 사진과 함께 등록한다. */
-    public void createClothes(long userId, ClothesCreateRequest request, MultipartFile image) {
+    /** 옷 정보와 브라우저 사진 키를 저장한다. 같은 옷 여러 벌은 사진 키를 공유한다. */
+    public void createClothes(long userId, ClothesCreateRequest request) {
+        String photoKey = request.getPhotoKey();
+        if (photoKey == null || !PHOTO_KEY.matcher(photoKey).matches()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "브라우저에 저장한 옷 사진 키를 확인해 주세요.", null);
+        }
         // 분류값을 엔티티에 복사하고, 소유자 ID는 인증에서 전달받은 값으로 설정한다.
         Clothes clothes = new Clothes();
         clothes.setUserId(userId);
-        clothes.setClothesId(request.getClothesId());
+        clothes.setImageUrl(LOCAL_PHOTO_PREFIX + photoKey);
         clothes.setName(request.getName());
         clothes.setCategory(request.getCategory());
         clothes.setSubType(request.getSubType());
@@ -90,16 +246,22 @@ public class ClothesService {
         clothes.setStorageLocationId(request.getStorageLocationId());
         clothes.setStorageStatus(request.getStorageStatus());
         clothes.setUserEdited(request.isUserEdited());
-        clothes.setSameGroupId(request.getSameGroupId());
 
         // pieces가 없으면 한 벌을 등록한다. 여러 벌의 보관 위치는 insertBatch에서 검증한다.
         List<ClothesPieceCreateRequest> pieces = request.getPieces();
         if (pieces == null) {
             validateStorageLocation(userId, clothes.getStorageLocationId());
+            clothesDao.insert(clothes);
+        } else {
+            insertBatch(clothes, pieces);
         }
+    }
 
+    /** 파일의 앞부분을 확인해 허용된 이미지의 MIME 타입을 반환한다. */
+    private String validatePhoto(MultipartFile image) {
+        // 업로드한 사진이 비어 있는지 먼저 확인한다.
         if (image == null || image.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "옷 사진을 첨부해 주세요.");
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "옷 사진을 첨부해 주세요.", null);
         }
 
         // 파일의 첫 바이트를 읽어 실제 이미지 형식을 확인한다.
@@ -111,64 +273,28 @@ public class ClothesService {
                 contentType = "image/jpeg";
             }
         } catch (IOException exception) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "옷 사진을 읽을 수 없습니다.", exception);
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "옷 사진을 읽을 수 없습니다.", exception);
         }
-        String extension = switch (contentType) {
-            case "image/jpeg" -> ".jpg";
-            case "image/png" -> ".png";
-            case "image/gif" -> ".gif";
-            case null, default -> throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, "JPG, PNG, GIF 사진을 첨부해 주세요.");
-        };
-
-        // 사용자별 디렉터리에 파일을 한 번 저장하고, DB에는 상대 경로를 기록한다.
-        Path photo = null;
-        try {
-            Path directory = photoDirectory(userId);
-            Files.createDirectories(directory);
-            photo = Files.createTempFile(directory, "photo-", extension);
-            image.transferTo(photo);
-            clothes.setImageUrl(userId + "/" + photo.getFileName());
-            if (pieces == null) {
-                clothesDao.insert(clothes);
-            } else {
-                insertBatch(clothes, pieces);
-            }
-        } catch (IOException | RuntimeException exception) {
-            // 파일 복사나 DB 등록에 실패하면 이번 요청에서 만든 사진을 정리한다.
-            if (photo != null) {
-                try {
-                    Files.deleteIfExists(photo);
-                } catch (IOException cleanupFailure) {
-                    // 원래 실패 원인을 유지하면서 파일 정리 중 발생한 오류도 기록한다.
-                    exception.addSuppressed(cleanupFailure);
-                }
-            }
-            if (exception instanceof RuntimeException failure) {
-                throw failure;
-            }
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "옷 사진을 저장하지 못했습니다.", exception);
+        if (!"image/jpeg".equals(contentType) && !"image/png".equals(contentType)
+                && !"image/gif".equals(contentType)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "JPG, PNG, GIF 사진을 첨부해 주세요.", null);
         }
+        return contentType;
     }
-
-    /** 옷 정보를 수정하고 DAO가 반환한 변경 행 수를 돌려준다. */
-    // public int update(Clothes clothes){
-    //     return clothesDao.update(clothes);
-    // }
 
 
     /** 같은 옷을 벌마다 한 행씩 저장하며, 모든 행이 사진 경로와 그룹 ID를 공유한다. */
     private void insertBatch(Clothes clothes, List<ClothesPieceCreateRequest> pieces) {
         // 여러 벌 등록 요청에는 첫 번째 벌을 포함해 최소 두 벌이 필요하다.
         if (pieces.size() < 2) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "등록할 옷을 두 벌 이상 입력해 주세요.");
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "등록할 옷을 두 벌 이상 입력해 주세요.", null);
         }
 
         // 각 벌의 보관 위치는 로그인한 사용자에게 속한 위치여야 한다.
         // 벌 항목 자체는 필수이며, 위치 ID가 null이면 '지정 없음'이다.
         for (ClothesPieceCreateRequest piece : pieces) {
             if (piece == null) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "보관 위치를 확인해 주세요.");
+                throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "보관 위치를 확인해 주세요.", null);
             }
             validateStorageLocation(clothes.getUserId(), piece.getStorageLocationId());
         }
@@ -180,11 +306,20 @@ public class ClothesService {
     /** 위치가 지정된 경우에만 해당 사용자의 삭제되지 않은 위치인지 확인한다. */
     private void validateStorageLocation(long userId, Long locationId) {
         if (locationId != null && storageLocationDao.findById(userId, locationId) == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "보관 위치를 확인해 주세요.");
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "보관 위치를 확인해 주세요.", null);
         }
     }
 
-    /** 옷 삭제를 DAO에 위임하고 변경 행 수를 반환한다. */
+
+
+    // 옷 수정 API 연결 시 DAO에 수정 요청을 전달한다.
+    // public int update(Clothes clothes){
+    //     return clothesDao.update(clothes);
+    // }
+
+
+
+    // 옷 삭제 API 연결 시 DAO에 삭제 요청을 전달한다.
     // TODO: 옷 삭제에 소프트 삭제를 적용한다.
     // public int delete(Long clothesId){
     //     return clothesDao.delete(clothesId);
