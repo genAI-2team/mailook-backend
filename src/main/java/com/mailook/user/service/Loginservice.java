@@ -45,6 +45,10 @@ public class Loginservice {
             }
             throw new BusinessException(ErrorCode.USER_WITHDRAWN, message, null);
         }
+        // 2026-11-30: 비밀번호 확인 후 휴면 회원도 탈퇴 회원처럼 전용 메시지로 로그인 거절한다.
+        if ("DORMANT".equalsIgnoreCase(login.getStatus())) {
+            throw new BusinessException(ErrorCode.USER_DORMANT, null);
+        }
         if (!"ACTIVE".equals(login.getStatus()))
             return "wrongEmail";
         // 마지막 로그인 날짜 업데이트 처리

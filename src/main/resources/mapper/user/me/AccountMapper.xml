@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mailook.user.me.dao.AccountDAO">
+    <select id="selectForUpdate" resultType="com.mailook.user.me.entity.Account">
+        SELECT user_id, email, password, nickname, status, withdrawn_at
+        FROM public.users WHERE user_id = #{userId} FOR UPDATE
+    </select>
+    <update id="updateNickname">
+        UPDATE public.users SET nickname = #{nickname}
+        WHERE user_id = #{userId} AND status = 'ACTIVE'
+    </update>
+    <update id="updatePassword">
+        UPDATE public.users SET password = #{password}
+        WHERE user_id = #{userId} AND status = 'ACTIVE'
+    </update>
+    <update id="withdraw">
+        UPDATE public.users SET status = 'WITHDRAWN', withdrawn_at = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId} AND status = 'ACTIVE'
+    </update>
+</mapper>
