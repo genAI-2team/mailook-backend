@@ -30,6 +30,13 @@ public interface ClothesDao {
 
     Clothes findByUserIdAndClothesId(@Param("userId") long userId, @Param("clothesId") long clothesId);
 
+    int updateStorage(
+            @Param("userId") long userId,
+            @Param("clothesId") long clothesId,
+            @Param("locationSpecified") boolean locationSpecified,
+            @Param("storageLocationId") Long storageLocationId,
+            @Param("storageStatus") StorageStatus storageStatus);
+
     int updateClassification(
             @Param("userId") long userId,
             @Param("clothesId") long clothesId,

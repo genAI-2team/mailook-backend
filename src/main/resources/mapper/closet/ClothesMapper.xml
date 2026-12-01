@@ -73,7 +73,7 @@
     </insert>
 
     <insert id="insertBatch">
-        <selectKey keyProperty="clothes.sameGroupId" resultType="java.lang.Long" order="BEFORE">
+        <selectKey keyProperty="clothes.clothesId" resultType="java.lang.Long" order="BEFORE">
             SELECT nextval('clothes_clothes_id_seq')
         </selectKey>
 
@@ -85,17 +85,37 @@
         <foreach collection="pieces" item="piece" index="index" separator=",">
             (
                 <choose>
-                    <when test="index == 0">#{clothes.sameGroupId}</when>
+                    <when test="index == 0">#{clothes.clothesId}</when>
                     <otherwise>nextval('clothes_clothes_id_seq')</otherwise>
                 </choose>,
                 #{clothes.userId}, #{piece.storageLocationId,jdbcType=BIGINT},
                 #{clothes.name}, #{clothes.category}, #{clothes.subType}, #{clothes.material},
                 #{clothes.clo}, #{clothes.neckCover}, #{clothes.breathability},
                 COALESCE(#{clothes.storageStatus,jdbcType=VARCHAR}, 'AVAILABLE'),
-                #{clothes.imageUrl}, #{clothes.userEdited}, #{clothes.sameGroupId}
+                #{clothes.imageUrl}, #{clothes.userEdited},
+                <choose>
+                    <when test="clothes.sameGroupId != null">#{clothes.sameGroupId}</when>
+                    <otherwise>#{clothes.clothesId}</otherwise>
+                </choose>
             )
         </foreach>
     </insert>
+
+    <update id="updateStorage">
+        UPDATE clothes
+        <set>
+            <if test="locationSpecified">
+                storage_location_id = #{storageLocationId,jdbcType=BIGINT},
+            </if>
+            <if test="storageStatus != null">
+                storage_status = #{storageStatus,jdbcType=VARCHAR},
+            </if>
+            updated_at = CURRENT_TIMESTAMP
+        </set>
+        WHERE user_id = #{userId}
+          AND clothes_id = #{clothesId}
+          AND deleted_at IS NULL
+    </update>
 
     <update id="updateClassification">
         UPDATE clothes

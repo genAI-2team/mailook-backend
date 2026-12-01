@@ -18,6 +18,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.MediaTypeFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -45,6 +46,7 @@ public class ClothesService {
     // 클라우드 주소를 내려주기 전까지 프런트의 public 폴더에 있는 이미지를 사용한다.
     private static final String TEMP_PHOTO_URL = "/images/login-outfit.png";
     private static final String LOCAL_PHOTO_PREFIX = "local-storage:";
+    // 브라우저 사진 키가 소문자 UUID 형식(8-4-4-4-12)인지 검사한다.
     private static final Pattern PHOTO_KEY = Pattern.compile(
             "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
@@ -121,17 +123,34 @@ public class ClothesService {
         return detail;
     }
 
-    /** 같은 그룹에 옷 한 벌을 추가하고 새 옷 ID를 반환한다. 사진 파일은 공유한다. */
-    public Long copyClothes(long userId, long clothesId) {
+    /** 요청에 포함된 보관 항목만 변경하고 수정된 옷 정보를 반환한다. */
+    @Transactional
+    public Map<String, Object> updateClothesStorage(long userId, long clothesId, boolean locationSpecified,
+            Long storageLocationId, StorageStatus storageStatus) {
+        if (!locationSpecified && storageStatus == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "변경할 보관 위치나 상태를 보내 주세요.", null);
+        }
+        if (locationSpecified) {
+            validateStorageLocation(userId, storageLocationId);
+        }
+        int updated = clothesDao.updateStorage(userId, clothesId, locationSpecified, storageLocationId, storageStatus);
+        if (updated == 0) {
+            throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, null);
+        }
+        return findDetail(userId, clothesId);
+    }
+
+    /** 원본 그룹에 옷을 추가하고 첫 번째 복사본 ID를 반환한다. 사진은 공유한다. */
+    public Long copyClothes(long userId, long clothesId, List<ClothesPieceCreateRequest> pieces) {
         Clothes clothes = findOwnedClothes(userId, clothesId);
+        if (pieces == null || pieces.isEmpty()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "추가할 옷을 한 벌 이상 입력해 주세요.", null);
+        }
+        validatePieceLocations(userId, pieces);
         if (clothes.getSameGroupId() == null) {
             clothes.setSameGroupId(clothes.getClothesId());
         }
-        if (findStorageLocation(userId, clothes.getStorageLocationId()) == null) {
-            clothes.setStorageLocationId(null);
-        }
-        // 기존 등록 쿼리가 새 옷 ID를 발급하고 원본 사진 경로와 그룹 ID를 그대로 저장한다.
-        clothesDao.insert(clothes);
+        clothesDao.insertBatch(clothes, pieces);
         return clothes.getClothesId();
     }
 
@@ -292,15 +311,17 @@ public class ClothesService {
 
         // 각 벌의 보관 위치는 로그인한 사용자에게 속한 위치여야 한다.
         // 벌 항목 자체는 필수이며, 위치 ID가 null이면 '지정 없음'이다.
+        validatePieceLocations(clothes.getUserId(), pieces);
+        clothesDao.insertBatch(clothes, pieces);
+    }
+
+    private void validatePieceLocations(long userId, List<ClothesPieceCreateRequest> pieces) {
         for (ClothesPieceCreateRequest piece : pieces) {
             if (piece == null) {
                 throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "보관 위치를 확인해 주세요.", null);
             }
-            validateStorageLocation(clothes.getUserId(), piece.getStorageLocationId());
+            validateStorageLocation(userId, piece.getStorageLocationId());
         }
-
-        // 매퍼는 한 번의 INSERT로 저장하고 첫 번째 벌의 ID를 same_group_id로 사용한다.
-        clothesDao.insertBatch(clothes, pieces);
     }
 
     /** 위치가 지정된 경우에만 해당 사용자의 삭제되지 않은 위치인지 확인한다. */
