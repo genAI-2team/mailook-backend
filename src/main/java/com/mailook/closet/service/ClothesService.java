@@ -154,6 +154,20 @@ public class ClothesService {
         return clothes.getClothesId();
     }
 
+    /** 같은 그룹에 옷 한 벌을 추가하고 새 옷 ID를 반환한다. 사진 파일은 공유한다. */
+    public Long copyClothes(long userId, long clothesId) {
+        Clothes clothes = findOwnedClothes(userId, clothesId);
+        if (clothes.getSameGroupId() == null) {
+            clothes.setSameGroupId(clothes.getClothesId());
+        }
+        if (findStorageLocation(userId, clothes.getStorageLocationId()) == null) {
+            clothes.setStorageLocationId(null);
+        }
+        // 기존 등록 쿼리가 새 옷 ID를 발급하고 원본 사진 경로와 그룹 ID를 그대로 저장한다.
+        clothesDao.insert(clothes);
+        return clothes.getClothesId();
+    }
+
     /** 상세·복사·재분류에 사용할 사용자 소유의 삭제되지 않은 옷을 조회한다. */
     private Clothes findOwnedClothes(long userId, long clothesId) {
         Clothes clothes = clothesDao.findByUserIdAndClothesId(userId, clothesId);
