@@ -10,6 +10,8 @@ import org.apache.ibatis.annotations.Param;
 /** [신규 — 2026-11-27] MyBatis 인터페이스는 @Slf4j 대상이 아니다. 로그는 호출 클래스에서 기록한다. */
 @Mapper
 public interface PlaceDAO {
+    // [추가 — 2026-12-01] 사용자 ID로 삭제되지 않은 집(HOME) 한 곳을 조회한다. 없으면 null.
+    Place selectHome(@Param("userId") Long userId);
     Long lockActiveUser(@Param("userId") Long userId, @Param("email") String email);
     boolean existsHome(@Param("userId") Long userId);
     int insertPlace(Place info);
