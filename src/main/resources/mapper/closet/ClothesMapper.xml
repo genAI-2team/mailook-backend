@@ -1,30 +1,38 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.mailook.closet.dao.ClothesDao">
-    <resultMap id="clothesListItem" type="com.mailook.closet.dto.ClothesListItem">
-        <constructor>
-            <idArg name="clothesId" column="clothes_id" javaType="java.lang.Long"/>
-            <arg name="name" column="name" javaType="java.lang.String"/>
-            <arg name="category" column="category" javaType="com.mailook.closet.enums.ClothesCategory"/>
-            <arg name="clo" column="clo" javaType="java.math.BigDecimal"/>
-            <arg name="imageUrl" column="image_url" javaType="java.lang.String"/>
-            <arg name="storageStatus" column="storage_status" javaType="com.mailook.closet.enums.StorageStatus"/>
-            <arg name="storageLocationName" column="storage_location_name" javaType="java.lang.String"/>
-        </constructor>
+
+    <resultMap id="clothes" type="com.mailook.closet.entity.Clothes">
+        <id property="clothesId" column="clothes_id"/>
+        <result property="userId" column="user_id"/>
+        <result property="storageLocationId" column="storage_location_id"/>
+        <result property="name" column="name"/>
+        <result property="category" column="category"/>
+        <result property="subType" column="sub_type"/>
+        <result property="material" column="material"/>
+        <result property="clo" column="clo"/>
+        <result property="neckCover" column="neck_cover"/>
+        <result property="breathability" column="breathability"/>
+        <result property="storageStatus" column="storage_status"/>
+        <result property="imageUrl" column="image_url"/>
+        <result property="userEdited" column="user_edited"/>
+        <result property="sameGroupId" column="same_group_id"/>
+        <result property="deletedAt" column="deleted_at"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
     </resultMap>
 
-    <select id="findAllByUserId" resultMap="clothesListItem">
-        SELECT c.clothes_id, c.name, c.category, c.clo,
-               CASE WHEN NULLIF(c.image_url, '') IS NOT NULL
-                    THEN CONCAT('/api/clothes/', c.clothes_id, '/photo')
-               END AS image_url,
-               c.storage_status, s.name AS storage_location_name
+    <select id="findAllByUserId" resultMap="clothes">
+        SELECT c.clothes_id, c.user_id, c.storage_location_id, c.name,
+               c.category, c.sub_type, c.material, c.clo, c.neck_cover,
+               c.breathability, c.storage_status, c.image_url,
+               c.user_edited, c.same_group_id, c.deleted_at, c.created_at, c.updated_at
         FROM (
-            SELECT clothes_id, user_id, name, category, clo, image_url, storage_status, storage_location_id,
-                   ROW_NUMBER() OVER (
-                       PARTITION BY COALESCE(same_group_id, clothes_id)
-                       ORDER BY clothes_id DESC
-                   ) AS group_rank
+            SELECT DISTINCT ON (COALESCE(same_group_id, clothes_id))
+                   clothes_id, user_id, storage_location_id, name, category,
+                   sub_type, material, clo, neck_cover, breathability,
+                   storage_status, image_url, user_edited, same_group_id,
+                   deleted_at, created_at, updated_at
             FROM clothes
             WHERE user_id = #{userId} AND deleted_at IS NULL
             <if test="category != null">
@@ -33,18 +41,18 @@
             <if test="storageStatus != null">
                 AND storage_status = #{storageStatus,jdbcType=VARCHAR}
             </if>
+            ORDER BY COALESCE(same_group_id, clothes_id), clothes_id DESC
         ) c
-        LEFT JOIN storage_locations s ON s.storage_location_id = c.storage_location_id
-            AND s.user_id = c.user_id AND s.deleted_at IS NULL
-        WHERE c.group_rank = 1
         ORDER BY c.clothes_id DESC
     </select>
 
-    <select id="findImageUrl" resultType="string">
-        SELECT image_url
-        FROM clothes
-        WHERE clothes_id = #{clothesId} AND user_id = #{userId} AND deleted_at IS NULL
+    <!-- 로그인한 사용자가 소유한 옷 한 벌의 DB 정보를 가져옵니다. 상세 조회, 복사, 재분류에서 공통으로 사용 -->
+    <select id="findByUserIdAndClothesId" resultMap="clothes">
+        SELECT c.*
+        FROM clothes c
+        WHERE c.user_id = #{userId} AND c.clothes_id = #{clothesId} AND c.deleted_at IS NULL
     </select>
+
 
     <insert id="insert" parameterType="com.mailook.closet.entity.Clothes">
         <selectKey keyProperty="clothesId" resultType="java.lang.Long" order="BEFORE">
@@ -88,4 +96,22 @@
             )
         </foreach>
     </insert>
+
+    <update id="updateClassification">
+        UPDATE clothes
+        SET name = #{result.name},
+            category = #{result.category},
+            sub_type = #{result.subType},
+            material = #{result.material},
+            clo = #{result.clo,jdbcType=NUMERIC},
+            neck_cover = #{result.neckCover},
+            breathability = #{result.breathability,jdbcType=SMALLINT},
+            updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId}
+          AND clothes_id = #{clothesId}
+          AND image_url = #{imageUrl}
+          AND deleted_at IS NULL
+          AND user_edited = FALSE
+    </update>
+
 </mapper>
