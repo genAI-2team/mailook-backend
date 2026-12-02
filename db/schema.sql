@@ -147,7 +147,7 @@ CREATE TABLE recommendations (
                                  recommend_date DATE NOT NULL,  -- 추천 날짜. 같은 날 여러 버전 가능
                                  situation VARCHAR(30) NOT NULL CHECK (situation IN ('INDOOR', 'OUTDOOR', 'MOVING', 'FORMAL')),  -- 홈에서 고른 오늘 상황 (wear_records.situation 과 같은 값)
                                  reason TEXT NOT NULL,  -- LLM 추천 이유 (규칙 기반이면 안내 문구)
-                                 unwell BOOLEAN NOT NULL DEFAULT FALSE,  -- 추천 때 user_settings.unwell 복사. true 면 기준 온도 -4°, 그날 피드백 학습 제외
+                                 unwell BOOLEAN NOT NULL DEFAULT FALSE,  -- 추천 때 user_settings.unwell 복사. true 면 기준 온도 -4°, 그날 피드백은 저장하지 않음
                                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP  -- 만든 시각 (자동)
 );
 CREATE INDEX idx_recommendations_user_id_recommend_date ON recommendations (user_id, recommend_date);
@@ -380,7 +380,7 @@ COMMENT ON COLUMN clothes.same_group_id IS '같은 옷 묶음. 혼자인 옷도 
 COMMENT ON COLUMN clothes.deleted_at IS '삭제 시각. 지난 기록에는 삭제된 옷으로 남김';
 COMMENT ON COLUMN wear_records.recommendation_id IS '추천에서 고른 경우';
 COMMENT ON COLUMN recommendations.reason IS 'LLM 추천 이유';
-COMMENT ON COLUMN recommendations.unwell IS 'P1 "오늘은 몸이 안 좋아요". true 면 기준 온도를 4° 낮춰 계산(한 단계쯤 따뜻하게), 이날 피드백은 성향 학습에서 제외. 병명·증상은 저장하지 않음';
+COMMENT ON COLUMN recommendations.unwell IS 'P1 "오늘은 몸이 안 좋아요". true 면 기준 온도를 4° 낮춰 계산(한 단계쯤 따뜻하게), 이날 피드백은 저장하지 않음. 병명·증상은 저장하지 않음';
 COMMENT ON COLUMN recommendation_weathers.seq IS '그날 동선 순서 (1부터)';
 COMMENT ON COLUMN recommendation_weathers.place_id IS '날씨를 받은 장소. 출발·귀가·일정 없는 날은 집, 이동은 도착 장소, 야외 체류는 그 장소';
 COMMENT ON COLUMN recommendation_weathers.required_clo IS '이 시점에 필요한 조합 보온력 = (31 - (체감 - 보정 x 적용 비율)) / (0.155 x 활동량). 바깥 활동량 115, 실내 60 (W/m², ASHRAE 55)';

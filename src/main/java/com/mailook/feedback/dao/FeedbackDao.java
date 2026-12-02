@@ -6,6 +6,9 @@ import com.mailook.feedback.entity.Feedback;
 import com.mailook.feedback.enums.BodyPart;
 import com.mailook.feedback.enums.DayContext;
 import com.mailook.feedback.enums.WeatherFactor;
+import com.mailook.recommend.entity.Recommendation;
+import com.mailook.recommend.entity.RecommendationWeather;
+import com.mailook.weather.entity.WeatherSnapshot;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -44,4 +47,19 @@ public interface FeedbackDao {
 
     // 마지막 성향 정리 시각 이후의 피드백. since가 null이면 그 사용자 피드백의 전체로 판단한다.
     List<Feedback> selectByUserSince(@Param("userId") Long userId, @Param("since") LocalDateTime since);
+
+    // 이 사용자의 착용 기록인지.
+    boolean existsOwnedWearRecord(@Param("userId") Long userId, @Param("wearRecordId") Long wearRecordId);
+
+    // 착용 기록에 연결된 추천. 직접 고른 기록이면 null.
+    Recommendation selectRecommendationByWear(@Param("userId") Long userId, @Param("wearRecordId") Long wearRecordId);
+
+    // 추천의 기준 시점. 없으면 null.
+    RecommendationWeather selectDecidingWeather(Long recommendationId);
+
+    // 기준 시점의 예보 스냅샷.
+    WeatherSnapshot selectForecastSnapshot(Long weatherSnapshotId);
+
+    // 착용 기록에 붙은 옷의 clo. 값이 없는 옷은 빼며, 목록이 비어 있으면 호출하지 않아도 된다.
+    List<Double> selectClosByWearRecord(Long wearRecordId);
 }

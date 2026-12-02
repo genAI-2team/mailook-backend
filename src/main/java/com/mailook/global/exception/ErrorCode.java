@@ -28,6 +28,8 @@ public enum ErrorCode {
     WEAR_RECORD_NOT_FOUND(HttpStatus.NOT_FOUND, "착용 기록을 찾을 수 없습니다."),
     WEAR_RECORD_ALREADY_EXISTS(HttpStatus.CONFLICT, "해당 날짜의 착용 기록이 이미 존재합니다."),
     WEAR_RECORD_LOCKED(HttpStatus.CONFLICT, "피드백이 등록된 착용 기록은 변경할 수 없습니다."),
+    FEEDBACK_ALREADY_EXISTS(HttpStatus.CONFLICT, "이 착용 기록에는 이미 피드백이 있습니다."),
+    FEEDBACK_CLO_MISSING(HttpStatus.BAD_REQUEST, "입은 옷의 보온력이 없어 피드백을 저장할 수 없습니다."),
 
     PLACE_SCHEDULE_TIME_CONFLICT(HttpStatus.BAD_REQUEST, "도착 시간과 떠나는 시간이 같습니다."),
     PLACE_LOCATION_SAVE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "위치 저장에 실패했습니다."),
