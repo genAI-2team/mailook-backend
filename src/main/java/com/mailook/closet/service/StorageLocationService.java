@@ -5,22 +5,24 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.mailook.closet.dao.StorageDao;
+import com.mailook.closet.dao.StorageLocationDao;
 import com.mailook.closet.dto.StorageResponse;
 import com.mailook.closet.entity.StorageLocation;
 import com.mailook.global.exception.BusinessException;
 import com.mailook.global.exception.ErrorCode;
 
+/** 사용자의 보관 위치를 조회·등록·수정·삭제한다. */
 @Service
-public class StorageService {
+public class StorageLocationService {
+    // 보관 위치가 비어 있는 옷을 보여주는 기본 항목의 이름이다.
     private static final String UNASSIGNED_NAME = "지정 없음";
-    private final StorageDao storageDao;
+    private final StorageLocationDao storageDao;
 
-    public StorageService(StorageDao storageDao) {
+    public StorageLocationService(StorageLocationDao storageDao) {
         this.storageDao = storageDao;
     }
 
-    /** 사용자의 삭제되지 않은 보관 위치를 등록 순서대로 조회한다. */
+    /** 활성 보관 위치를 위치별 옷 수와 함께 조회한다. 목록 맨 앞에는 '지정 없음' 항목이 온다. */
     public List<StorageResponse> findAll(long userId) {
         return storageDao.findAllWithClothesCount(userId, UNASSIGNED_NAME).stream()
                 .map(location -> toResponse(location))
@@ -37,27 +39,33 @@ public class StorageService {
         return toResponse(location);
     }
 
+    /** 본인 소유의 활성 보관 위치 이름을 바꾸고, 변경된 이름과 옷 수를 반환한다. */
     @Transactional
     public StorageResponse update(long userId, long storageLocationId, String name) {
         String trimmedName = validateName(name);
         if (storageDao.update(userId, storageLocationId, trimmedName) == 0) {
             throw new BusinessException(ErrorCode.STORAGE_LOCATION_NOT_FOUND, null);
         }
+        // 이름 변경 후 현재 옷 수까지 조회해 응답에 담는다.
         return toResponse(storageDao.findWithClothesCount(userId, storageLocationId));
     }
 
+    /** 조회하거나 생성한 보관 위치를 화면에 필요한 응답 형식으로 변환한다. */
     private StorageResponse toResponse(StorageLocation location) {
         return new StorageResponse(location.getStorageLocationId(), location.getName(), location.getClothesCount());
     }
 
+    /** 보관 위치를 논리 삭제하고, 연결된 옷의 위치를 같은 트랜잭션에서 '지정 없음'으로 바꾼다. */
     @Transactional
     public void delete(long userId, long storageLocationId) {
         if (storageDao.delete(userId, storageLocationId) == 0) {
             throw new BusinessException(ErrorCode.STORAGE_LOCATION_NOT_FOUND, null);
         }
+        // 옷의 storage_location_id를 null로 바꿔 '지정 없음'에 표시되게 한다.
         storageDao.clearClothesLocation(userId, storageLocationId);
     }
 
+    /** 앞뒤 공백을 제거하고 길이와 기본 항목 이름 사용 여부를 검사한다. */
     private String validateName(String name) {
         String trimmedName = name == null ? "" : name.strip();
         if (trimmedName.isEmpty() || trimmedName.length() > 30) {

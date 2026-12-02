@@ -31,7 +31,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.mailook.closet.dao.ClothesDao;
-import com.mailook.closet.dao.StorageDao;
+import com.mailook.closet.dao.StorageLocationDao;
 import com.mailook.closet.dto.ClothesClassification;
 import com.mailook.closet.dto.ClothesCreateRequest;
 import com.mailook.closet.dto.ClothesListItem;
@@ -61,11 +61,11 @@ public class ClothesService {
     private static final Pattern PHOTO_FILENAME = Pattern.compile("photo-(?:[0-9]+|" + PHOTO_KEY + ")\\.(jpg|png|gif)");
 
     private final ClothesDao clothesDao; // 옷과 사진 저장 경로를 조회하고 등록한다.
-    private final StorageDao storageDao; // 보관 위치가 사용자 소유인지 확인한다.
+    private final StorageLocationDao storageDao; // 보관 위치가 사용자 소유인지 확인한다.
 
     private final ClothesPhotoClassifier clothesClassifier;
 
-    public ClothesService(ClothesDao clothesDao, StorageDao storageDao,
+    public ClothesService(ClothesDao clothesDao, StorageLocationDao storageDao,
             ClothesPhotoClassifier clothesClassifier) {
         this.clothesDao = clothesDao;
         this.storageDao = storageDao;
@@ -111,6 +111,7 @@ public class ClothesService {
                 ? TEMP_PHOTO_URL : "/api/clothes/" + clothes.getClothesId() + "/photo";
     }
 
+    /** 브라우저에 저장된 사진 주소에서 저장 키를 추출한다. */
     private String browserPhotoKey(String imageUrl) {
         return imageUrl != null && imageUrl.startsWith(LOCAL_PHOTO_PREFIX)
                 ? imageUrl.substring(LOCAL_PHOTO_PREFIX.length()) : null;
@@ -139,11 +140,13 @@ public class ClothesService {
         return detail;
     }
 
+    /** 사진 파일 없이 옷 정보를 수정한다. */
     @Transactional
     public Map<String, Object> updateClothes(long userId, long clothesId, ClothesUpdateRequest request) {
         return updateClothes(userId, clothesId, request, null);
     }
 
+    /** 요청에 따라 옷 정보와 태그를 수정하고, 새 사진을 저장하거나 같은 옷을 추가한다. */
     @Transactional
     public Map<String, Object> updateClothes(long userId, long clothesId, ClothesUpdateRequest request,
             MultipartFile image) {
@@ -156,6 +159,7 @@ public class ClothesService {
         updateClothesFields(userId, clothesId, request);
         if (image != null) {
             Path photo = savePhoto(userId, image);
+            // DB 변경이 롤백되면 이번 요청에서 저장한 사진 파일도 정리한다.
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCompletion(int status) {
@@ -178,6 +182,7 @@ public class ClothesService {
         return findDetail(userId, clothesId);
     }
 
+    /** 옷 정보가 있으면 입력값을 검증해 저장하고, 보관 정보만 왔으면 해당 항목만 갱신한다. */
     private void updateClothesFields(long userId, long clothesId, ClothesUpdateRequest request) {
         if (!request.hasClothesInfo()) {
             updateClothesStorage(userId, clothesId, request.isLocationSpecified(),
@@ -211,6 +216,7 @@ public class ClothesService {
         }
     }
 
+    /** 같은 옷 묶음이 공유하는 상황 태그를 중복 없이 교체한다. 빈 목록을 보내면 태그를 모두 지운다. */
     @Transactional
     public List<OccasionTag> replaceTags(long userId, long clothesId, List<OccasionTag> tags) {
         if (tags == null || tags.stream().anyMatch(Objects::isNull)) {
@@ -285,6 +291,7 @@ public class ClothesService {
         return clothes;
     }
 
+    /** 묶음의 대표 행을 잠가 같은 묶음의 변경 요청이 동시에 처리되지 않게 한다. */
     private long lockGroupRoot(long userId, long clothesId) {
         Long rootId = clothesDao.lockGroupRoot(userId, clothesId);
         if (rootId == null) {
@@ -316,6 +323,7 @@ public class ClothesService {
         return reclassifyClothes(userId, clothesId, null);
     }
 
+    /** 첨부한 사진이나 서버에 저장된 사진으로 옷을 다시 분류한다. */
     public ClothesClassification reclassifyClothes(long userId, long clothesId, MultipartFile image) {
         Clothes clothes = findOwnedClothes(userId, clothesId);
         // 사용자가 직접 고친 분류값을 보호한다.
@@ -341,10 +349,12 @@ public class ClothesService {
         return result;
     }
 
+    /** 소유권을 확인한 후 옷 사진을 읽어 반환한다. */
     public ClothesPhotoResponse getPhoto(long userId, long clothesId) {
         return readPhoto(userId, findOwnedClothes(userId, clothesId).getImageUrl());
     }
 
+    /** 사용자 폴더와 허용된 파일 이름을 확인한 뒤 사진 경로를 만든다. */
     private Path storedPhotoPath(long userId, String imageUrl) {
         String prefix = userId + "/";
         if (imageUrl == null || !imageUrl.startsWith(prefix)) {
@@ -425,6 +435,7 @@ public class ClothesService {
         }
     }
 
+    /** 업로드한 사진을 검증하고 사용자별 폴더에 저장한다. */
     private Path savePhoto(long userId, MultipartFile image) {
         String contentType = validatePhoto(image);
         String extension = contentType.equals("image/jpeg") ? "jpg" : contentType.substring("image/".length());
@@ -475,6 +486,7 @@ public class ClothesService {
     }
 
 
+    /** 여러 벌을 등록할 때 각 벌의 보관 위치를 확인한다. */
     private void validatePieceLocations(long userId, List<ClothesPieceCreateRequest> pieces) {
         for (ClothesPieceCreateRequest piece : pieces) {
             if (piece == null) {
@@ -491,7 +503,7 @@ public class ClothesService {
         }
     }
 
-    // 옷 삭제 API 연결 시 DAO에 삭제 요청을 전달한다.
+    /** 같은 옷 묶음을 잠근 뒤 해당 묶음의 옷을 논리 삭제한다. */
     @Transactional
     public void deleteClothes(long userId, long clothesId) {
         lockGroupRoot(userId, clothesId);
