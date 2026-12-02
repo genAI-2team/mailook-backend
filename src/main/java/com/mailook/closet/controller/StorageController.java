@@ -33,7 +33,7 @@ import lombok.extern.slf4j.Slf4j;
 @RequestMapping("/api/storage-locations")
 @RequiredArgsConstructor
 @Slf4j
-public class StorageLocationController {
+public class StorageController {
     private final StorageService storageService;
 
     /** JWT의 userId를 사용해 로그인한 사용자의 활성 보관 위치를 조회한다. */

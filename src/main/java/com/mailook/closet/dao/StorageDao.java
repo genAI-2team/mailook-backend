@@ -5,7 +5,6 @@ import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
-import com.mailook.closet.dto.StorageResponse;
 import com.mailook.closet.entity.StorageLocation;
 
 
@@ -32,10 +31,10 @@ public interface StorageDao {
     int delete(@Param("userId") Long userId,
             @Param("storageLocationId") Long storageLocationId);
 
-    List<StorageResponse> findAllWithClothesCount(
+    List<StorageLocation> findAllWithClothesCount(
             @Param("userId") long userId, @Param("unassignedName") String unassignedName);
 
-    StorageResponse findWithClothesCount(@Param("userId") long userId,
+    StorageLocation findWithClothesCount(@Param("userId") long userId,
             @Param("storageLocationId") long storageLocationId);
 
     int clearClothesLocation(@Param("userId") long userId, @Param("storageLocationId") long storageLocationId);
