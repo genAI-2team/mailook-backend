@@ -110,65 +110,42 @@
         WHERE feedback_id = #{feedbackId}
     </select>
 
-    <select id="selectWearContext" resultType="com.mailook.feedback.dto.FeedbackWearContext">
-        SELECT
-            wr.wear_record_id,
-            wr.recommendation_id,
-            deciding.moment,
-            deciding.place_id,
-            deciding.weather_snapshot_id AS forecast_snapshot_id,
-            ws.nx,
-            ws.ny,
-            ws.forecast_at,
-            COALESCE(rec.unwell, FALSE) AS unwell
+    <select id="existsOwnedWearRecord" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1
+            FROM wear_records
+            WHERE wear_record_id = #{wearRecordId}
+              AND user_id = #{userId}
+        )
+    </select>
+
+    <select id="selectRecommendationByWear" resultType="Recommendation">
+        SELECT r.recommendation_id, r.user_id, r.recommend_date, r.situation,
+               r.reason, r.unwell, r.created_at
         FROM wear_records wr
-        LEFT JOIN LATERAL (
-            SELECT rw.moment, rw.place_id, rw.weather_snapshot_id
-            FROM recommendation_weathers rw
-            JOIN recommendations r
-              ON r.recommendation_id = rw.recommendation_id
-             AND r.user_id = wr.user_id
-            WHERE rw.recommendation_id = wr.recommendation_id
-              AND rw.is_deciding = TRUE
-            ORDER BY rw.seq
-            LIMIT 1
-        ) deciding ON TRUE
-        LEFT JOIN weather_snapshots ws
-          ON ws.weather_snapshot_id = deciding.weather_snapshot_id
-        LEFT JOIN recommendations rec
-          ON rec.recommendation_id = wr.recommendation_id
-         AND rec.user_id = wr.user_id
+        JOIN recommendations r
+          ON r.recommendation_id = wr.recommendation_id
+         AND r.user_id = wr.user_id
         WHERE wr.wear_record_id = #{wearRecordId}
           AND wr.user_id = #{userId}
     </select>
 
-    <resultMap id="learningMap" type="com.mailook.feedback.dto.FeedbackSample">
-        <id property="feedbackId" column="feedback_id"/>
-        <result property="preference" column="preference"/>
-        <result property="wearRecordId" column="wear_record_id"/>
-        <result property="feelsLike" column="feels_like"/>
-        <result property="unwell" column="unwell"/>
-        <result property="createdAt" column="created_at"/>
-        <collection property="clos" ofType="java.lang.Double"
-                    column="wear_record_id" select="selectClosByWearRecord"/>
-    </resultMap>
+    <select id="selectDecidingWeather" resultType="RecommendationWeather">
+        SELECT recommendation_id, seq, moment, place_id, weather_snapshot_id,
+               required_clo, is_deciding AS deciding
+        FROM recommendation_weathers
+        WHERE recommendation_id = #{recommendationId}
+          AND is_deciding = TRUE
+        ORDER BY seq
+        LIMIT 1
+    </select>
 
-    <select id="selectLearningSamples" resultMap="learningMap">
-        SELECT
-            f.feedback_id,
-            f.preference,
-            f.wear_record_id,
-            f.created_at,
-            ws.feels_like,
-            COALESCE(rec.unwell, FALSE) AS unwell
-        FROM feedbacks f
-        JOIN weather_snapshots ws ON ws.weather_snapshot_id = f.weather_snapshot_id
-        JOIN wear_records wr ON wr.wear_record_id = f.wear_record_id
-        LEFT JOIN recommendations rec
-          ON rec.recommendation_id = wr.recommendation_id
-         AND rec.user_id = f.user_id
-        WHERE f.user_id = #{userId}
-        ORDER BY f.created_at DESC, f.feedback_id DESC
+    <select id="selectForecastSnapshot" resultType="WeatherSnapshot">
+        SELECT weather_snapshot_id, nx, ny, forecast_at, kind, base_at,
+               temperature, feels_like, wind_speed, humidity,
+               precipitation_type, sky, created_at
+        FROM weather_snapshots
+        WHERE weather_snapshot_id = #{weatherSnapshotId}
     </select>
 
     <select id="selectClosByWearRecord" resultType="java.lang.Double">

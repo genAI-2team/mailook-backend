@@ -2,6 +2,7 @@ package com.mailook.feedback.controller;
 
 import com.mailook.feedback.dto.FeedbackCreateRequest;
 import com.mailook.feedback.dto.FeedbackCreateResponse;
+import com.mailook.feedback.entity.Feedback;
 import com.mailook.feedback.service.FeedbackService;
 import com.mailook.global.exception.BusinessException;
 import com.mailook.global.exception.ErrorCode;
@@ -31,7 +32,36 @@ public class FeedbackController {
         if (request == null || request.getWearRecordId() == null || request.getPreference() == null) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, null);
         }
-        return feedbackService.create(loginUserId(jwt), request);
+        Feedback feedback = new Feedback();
+        feedback.setUserId(loginUserId(jwt));
+        feedback.setWearRecordId(request.getWearRecordId());
+        feedback.setPreference(request.getPreference());
+        feedback.setSensation(request.getSensation());
+        feedback.setBodyParts(request.getBodyParts());
+        feedback.setWeatherFactors(request.getWeatherFactors());
+        feedback.setDayContexts(request.getDayContexts());
+        // 기타 피드백 메모를 공백 제거 처리함
+        String memo = request.getMemo();
+        if (memo != null) {
+            memo = memo.trim();
+            if (memo.isEmpty()) {
+                memo = null;
+            } else if (memo.length() > 200) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, null);
+            }
+        }
+        feedback.setMemo(memo);
+        return toResponse(feedbackService.create(feedback));
+    }
+
+    private FeedbackCreateResponse toResponse(Feedback saved) {
+        FeedbackCreateResponse response = new FeedbackCreateResponse();
+        if (saved == null) {
+            return response;
+        }
+        response.setFeedbackId(saved.getFeedbackId());
+        response.setOffsetType(saved.getOffsetType());
+        return response;
     }
 
     private Long loginUserId(Jwt jwt) {
