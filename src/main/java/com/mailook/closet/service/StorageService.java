@@ -23,7 +23,7 @@ public class StorageService {
     /** 사용자의 삭제되지 않은 보관 위치를 등록 순서대로 조회한다. */
     public List<StorageResponse> findAll(long userId) {
         return storageDao.findAllWithClothesCount(userId, UNASSIGNED_NAME).stream()
-                .map(this::toResponse)
+                .map(location -> toResponse(location))
                 .toList();
     }
 
