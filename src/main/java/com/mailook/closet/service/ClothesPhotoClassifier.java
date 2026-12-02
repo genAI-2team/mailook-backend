@@ -3,6 +3,7 @@ package com.mailook.closet.service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import org.springframework.ai.chat.client.ChatClient;
@@ -16,9 +17,11 @@ import org.springframework.web.server.ResponseStatusException;
 import com.mailook.closet.dto.ClothesClassification;
 import com.mailook.closet.enums.ClothesCategory;
 import com.mailook.closet.enums.Material;
+import lombok.extern.slf4j.Slf4j;
 
 /** 옷 사진을 AI에 보내고 등록·재분류에 사용할 결과를 돌려준다. */
 @Component
+@Slf4j
 public class ClothesPhotoClassifier {
     // DB의 clo 컬럼(NUMERIC(3,2))에 저장할 수 있는 보온력 최댓값이다.
     private static final BigDecimal MAX_CLO = new BigDecimal("9.99");
@@ -54,6 +57,7 @@ public class ClothesPhotoClassifier {
 
     /** 사진을 AI로 분류한다. contentType은 image/jpeg 같은 사진 형식이다. */
     public ClothesClassification classify(MimeType contentType, byte[] image) {
+        long startedAt = System.nanoTime();
         try {
             ByteArrayResource photo = new ByteArrayResource(image);
             // 사진을 보내고 AI 응답을 ClothesClassification 객체로 읽는다.
@@ -64,9 +68,16 @@ public class ClothesPhotoClassifier {
                     .call()
                     .entity(ClothesClassification.class);
 
+            long responseAt = System.nanoTime();
             checkAndAdjust(result);
+            log.info("옷 사진 분류 imageBytes={} aiCallAndMappingMs={} validationMs={}", image.length,
+                    TimeUnit.NANOSECONDS.toMillis(responseAt - startedAt),
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - responseAt));
             return result;
         } catch (RuntimeException exception) {
+            log.info("옷 사진 분류 실패 imageBytes={} elapsedMs={} exception={}", image.length,
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt),
+                    exception.getClass().getSimpleName());
             // 모델 호출, 응답 변환 또는 검증이 실패하면 API에서 502로 응답한다.
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "AI 옷 분류에 실패했습니다.", exception);
         }
