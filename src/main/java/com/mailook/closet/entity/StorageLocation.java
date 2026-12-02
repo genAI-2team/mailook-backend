@@ -11,7 +11,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor 
 public class StorageLocation {
     // DB에서 자동 생성하는 보관 위치 ID
-    private Long storageLocationId;
+    private long storageLocationId;
 
     // 이 보관 위치를 등록한 사용자의 ID
     private long userId;
@@ -24,8 +24,5 @@ public class StorageLocation {
 
     // 보관 위치를 처음 등록한 시각
     private Date createdAt;
-
-    // 요약 조회에서 계산한 옷 수.
-    private long clothesCount;
 
 }

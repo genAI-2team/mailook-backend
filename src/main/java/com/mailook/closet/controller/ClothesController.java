@@ -1,226 +1,116 @@
 package com.mailook.closet.controller;
 
-import java.util.List;
-import java.util.Map;
-
 import org.springframework.http.HttpStatus;
-import org.springframework.http.CacheControl;
-import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.multipart.support.MissingServletRequestPartException;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.mailook.closet.dto.ClothesCreateRequest;
-import com.mailook.closet.dto.ClothesCopyRequest;
-import com.mailook.closet.dto.ClothesClassification;
-import com.mailook.closet.dto.ClothesListItem;
-import com.mailook.closet.dto.ClothesPhotoResponse;
 import com.mailook.closet.dto.ClothesResponse;
-import com.mailook.closet.dto.ClothesTagsRequest;
-import com.mailook.closet.dto.ClothesUpdateRequest;
-import com.mailook.closet.dto.ClosetResponse;
-import com.mailook.closet.dto.StorageUpdateRequest;
-import com.mailook.closet.enums.ClothesCategory;
-import com.mailook.closet.enums.OccasionTag;
-import com.mailook.closet.enums.StorageStatus;
 import com.mailook.closet.service.ClothesService;
-import com.mailook.global.exception.BusinessException;
-import com.mailook.global.exception.ErrorCode;
 
-import lombok.extern.slf4j.Slf4j;
 
-/** 옷장 API 요청을 받아 로그인한 사용자 기준으로 ClothesService를 호출한다. */
-@Slf4j
 @RestController
 @RequestMapping("/api/clothes")
 public class ClothesController {
     private final ClothesService clothesService;
 
-    public ClothesController(ClothesService clothesService) {
+    public ClothesController(ClothesService clothesService){
         this.clothesService = clothesService;
     }
 
-    // GET /api/clothes 요청을 받아 로그인한 사용자의 옷 목록을 조회한다.
+    // 옷 목록 조회
     @GetMapping
-    public ClosetResponse<List<ClothesListItem>> getClothes(
-            // 카테고리와 보관 상태는 선택 조건이다. 생략하면 해당 조건을 적용하지 않는다.
-            @RequestParam(name = "category", required = false) ClothesCategory category,
-            @RequestParam(name = "storageStatus", required = false) StorageStatus storageStatus,
-            @AuthenticationPrincipal Jwt jwt) {
-        List<ClothesListItem> clothes = clothesService.findAll(requireUserId(jwt), category, storageStatus);
-        return ClosetResponse.success(clothes);
+    public ResponseEntity<Void> getClothes() {
+        // TODO: 목록 조회 서비스 연결
+        return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
     }
 
-    // 로그인한 사용자가 소유한 옷의 상세 정보를 조회한다.
+    // 옷 상세 조회
     @GetMapping("/{clothesId}")
-    public ClosetResponse<Map<String, Object>> getClothesDetail(
-            @PathVariable("clothesId") long clothesId, @AuthenticationPrincipal Jwt jwt) {
-        return ClosetResponse.success(clothesService.findDetail(requireUserId(jwt), clothesId));
+    public ResponseEntity<Void> getClothesDetail(@PathVariable("clothesId") Long clothesId) {
+        // TODO: 상세 조회 서비스 연결
+        return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
     }
 
-    // 사진을 분류해 미리보기 결과를 반환한다.
-    @PostMapping(path = "/classify", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ClosetResponse<ClothesClassification> classifyClothes(
-            @RequestPart("image") MultipartFile image,
-            @AuthenticationPrincipal Jwt jwt) {
-        requireUserId(jwt);
-        return ClosetResponse.success(clothesService.classifyClothes(image));
+    // 등록 전 옷 분류
+    @PostMapping("/classify")
+    public ResponseEntity<Void> classifyClothes() {
+        // TODO: 분류 요청 데이터 정의 및 분류 서비스 연결
+        return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
     }
 
-    // multipart의 data와 image를 함께 등록한다.
+    // 옷 등록
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<ClosetResponse<ClothesResponse>> createClothes(
-            @RequestPart("data") ClothesCreateRequest request,
-            @RequestPart("image") MultipartFile image,
-            @AuthenticationPrincipal Jwt jwt) {
-        clothesService.createClothes(requireUserId(jwt), request, image);
-        // 단건은 200, 여러 벌을 일괄 등록하면 201을 반환한다.
-        HttpStatus status = request.getPieces() == null ? HttpStatus.OK : HttpStatus.CREATED;
-        return ResponseEntity.status(status)
-                .body(ClosetResponse.success(new ClothesResponse("옷 등록 성공", null)));
-    }
-
-    @GetMapping("/{clothesId}/photo")
-    public ResponseEntity<byte[]> getClothesPhoto(
-            @PathVariable("clothesId") long clothesId, @AuthenticationPrincipal Jwt jwt) {
-        ClothesPhotoResponse photo = clothesService.getPhoto(requireUserId(jwt), clothesId);
-        return ResponseEntity.ok()
-                .cacheControl(CacheControl.noStore())
-                .contentType(photo.getContentType())
-                .body(photo.getBytes());
-    }
-
-    // 재분류 충돌(409)과 AI 실패(502)는 상태 코드를 유지하고 공통 오류 형식으로 반환한다.
-    @ExceptionHandler(ResponseStatusException.class)
-    public ResponseEntity<ClosetResponse<Void>> handleStatusError(ResponseStatusException exception) {
-        HttpStatusCode status = exception.getStatusCode();
-        if (status.is5xxServerError()) {
-            log.error("옷장 처리 중 서버 오류 발생: {}", status, exception);
-        }
-        String message = exception.getReason() == null ? ErrorCode.INTERNAL_SERVER_ERROR.getMessage()
-                : exception.getReason();
-        HttpStatus namedStatus = HttpStatus.resolve(status.value());
-        String code = namedStatus == null ? "HTTP_" + status.value() : namedStatus.name();
-        return ResponseEntity.status(status).body(ClosetResponse.failure(code, message));
-    }
-
-    @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<ClosetResponse<Void>> handleBusinessError(BusinessException exception) {
-        ErrorCode code = exception.getErrorCode();
-        if (code.getHttpStatus().is5xxServerError()) {
-            log.error("옷장 처리 중 서버 오류 발생: {}", code, exception);
-        }
-        return ResponseEntity.status(code.getHttpStatus())
-                .body(ClosetResponse.failure(code.name(), exception.getMessage()));
-    }
-
-    // 잘못된 요청값, 누락된 multipart 항목, 읽을 수 없는 JSON은 공통 입력 오류로 응답한다.
-    @ExceptionHandler({
-            MethodArgumentTypeMismatchException.class,
-            MissingServletRequestPartException.class,
-            HttpMessageNotReadableException.class
-    })
-    public ResponseEntity<ClosetResponse<Void>> handleInvalidClothesRequest() {
-        ErrorCode code = ErrorCode.INVALID_INPUT_VALUE;
-        return ResponseEntity.status(code.getHttpStatus()).body(ClosetResponse.failure(code.name(), code.getMessage()));
-    }
-
-    // 인증된 토큰에서 사용자 ID를 가져온다. ID가 없으면 전역 예외 처리기가 401을 반환한다.
-    private long requireUserId(Jwt jwt) {
+    public ResponseEntity<ClothesResponse> createClothes(
+            @RequestPart(value = "image", required = false) MultipartFile image,
+            @RequestPart("data") ClothesCreateRequest request, @AuthenticationPrincipal Jwt jwt) {
         if (jwt == null || !(jwt.getClaim("userId") instanceof Number userId)) {
-            throw new BusinessException(ErrorCode.UNAUTHORIZED, "다시 로그인해 주세요.", null);
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "다시 로그인해 주세요.");
         }
-        return userId.longValue();
+        clothesService.createClothes(userId.longValue(), request, image);
+        HttpStatus status = request.getPieces() == null ? HttpStatus.OK : HttpStatus.CREATED;
+        return ResponseEntity.status(status).body(new ClothesResponse("옷 등록 성공", null));
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ClothesResponse> handleClothesError(ResponseStatusException exception) {
+        return ResponseEntity.status(exception.getStatusCode())
+                .body(new ClothesResponse("fail", exception.getReason()));
     }
 
     // 옷 수정
-    @PutMapping(path = "/{clothesId}", consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ClosetResponse<Map<String, Object>> updateClothes(
-            @PathVariable("clothesId") long clothesId,
-            @RequestBody ClothesUpdateRequest request,
-            @AuthenticationPrincipal Jwt jwt) {
-        return ClosetResponse.success(clothesService.updateClothes(requireUserId(jwt), clothesId, request));
-    }
-
-    @PutMapping(path = "/{clothesId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ClosetResponse<Map<String, Object>> updateClothesWithPhoto(
-            @PathVariable("clothesId") long clothesId,
-            @RequestPart("data") ClothesUpdateRequest request,
-            @RequestPart("image") MultipartFile image,
-            @AuthenticationPrincipal Jwt jwt) {
-        return ClosetResponse.success(clothesService.updateClothes(requireUserId(jwt), clothesId, request, image));
-    }
+    // @PutMapping("/{clothesId}")
+    // public ResponseEntity<Void> updateClothes(@PathVariable("clothesId") Long clothesId) {
+    //     // TODO: 수정 요청 DTO 정의 및 수정 서비스 연결
+    //     return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+    // }
 
     // 옷 삭제
-    @DeleteMapping("/{clothesId}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteClothes(
-            @AuthenticationPrincipal Jwt jwt,
-            @PathVariable("clothesId") Long clothesId) {
-        clothesService.deleteClothes(requireUserId(jwt), clothesId);
-    }
+    // @DeleteMapping("/{clothesId}")
+    // public ResponseEntity<Void> deleteClothes(@PathVariable("clothesId") Long clothesId) {
+    //     // TODO: 삭제 서비스 연결
+    //     return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+    // }
 
-    // 주소의 clothesId에 해당하는 옷을 복사한다.
+    // 옷 복사
     @PostMapping("/{clothesId}/copy")
-    public ResponseEntity<ClosetResponse<Map<String, Long>>> copyClothes(
-            @PathVariable("clothesId") long clothesId,
-            @RequestBody(required = false) ClothesCopyRequest request,
-            @AuthenticationPrincipal Jwt jwt) {
-        long userId = requireUserId(jwt);
-        Long copiedClothesId = request == null
-                ? clothesService.copyClothes(userId, clothesId)
-                : clothesService.copyClothes(userId, clothesId, request.pieces());
-        // 새 옷이 생성됐음을 201로 알리고, 응답의 data에 새 옷 ID를 담는다.
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ClosetResponse.success(Map.of("clothesId", copiedClothesId)));
+    public ResponseEntity<Void> copyClothes(@PathVariable("clothesId") Long clothesId) {
+        // TODO: 복사 서비스 연결
+        return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
     }
 
-    // 첨부 사진으로 재분류한다. 사진이 없으면 이전 방식으로 서버에 저장된 사진을 사용한다.
+    // 옷 재분류
     @PostMapping("/{clothesId}/reclassify")
-    public ClosetResponse<ClothesClassification> reclassifyClothes(
-            @PathVariable("clothesId") long clothesId,
-            @RequestPart(value = "image", required = false) MultipartFile image,
-            @AuthenticationPrincipal Jwt jwt) {
-        return ClosetResponse.success(image == null
-                ? clothesService.reclassifyClothes(requireUserId(jwt), clothesId)
-                : clothesService.reclassifyClothes(requireUserId(jwt), clothesId, image));
+    public ResponseEntity<Void> reclassifyClothes(@PathVariable("clothesId") Long clothesId) {
+        // TODO: 재분류 서비스 연결
+        return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
     }
 
     // 옷 보관 정보 변경
-    @PatchMapping("/{clothesId}/storage")
-    public ClosetResponse<Map<String, Object>> updateClothesStorage(
-            @PathVariable("clothesId") long clothesId,
-            @RequestBody StorageUpdateRequest request,
-            @AuthenticationPrincipal Jwt jwt) {
-        return ClosetResponse.success(clothesService.updateClothesStorage(requireUserId(jwt), clothesId,
-                request.isLocationSpecified(), request.getStorageLocationId(), request.getStorageStatus()));
-    }
+    // @PatchMapping("/{clothesId}/storage")
+    // public ResponseEntity<Void> updateClothesStorage(@PathVariable("clothesId") Long clothesId) {
+    //     // TODO: 보관 정보 요청 DTO 정의 및 변경 서비스 연결
+    //     return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+    // }
 
-    // 옷 추천 태그를 교체한다. 기존 태그는 모두 삭제되고 새 태그로 교체된다.
-    @PutMapping("/{clothesId}/tags")
-    public ClosetResponse<List<OccasionTag>> updateClothesTags(
-            @PathVariable("clothesId") long clothesId,
-            @RequestBody ClothesTagsRequest request,
-            @AuthenticationPrincipal Jwt jwt) {
-        return ClosetResponse.success(clothesService.replaceTags(requireUserId(jwt), clothesId, request.tags()));
-    }
+    // 옷 태그 수정
+    // @PutMapping("/{clothesId}/tags")
+    // public ResponseEntity<Void> updateClothesTags(@PathVariable("clothesId") Long clothesId) {
+    //     // TODO: 태그 요청 DTO 정의 및 수정 서비스 연결
+    //     return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+    // }
 }
+
+// 반환을 뭘로 반환할 지는 나중에. <<  현재 반환이 전부 NOT_IMPLEMENTED (501 오류)로 반환함
+// 아직 미완
