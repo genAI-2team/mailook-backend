@@ -5,7 +5,8 @@ import lombok.Getter;
 
 @Getter
 @AllArgsConstructor
-public class StorageLocationResponse {
-    private final long storageLocationId;
+public class StorageResponse {
+    private final Long storageLocationId; // 지정 없음은 null
     private final String name;
+    private final long clothesCount;
 }
