@@ -1,4 +1,49 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="WearRecordMapper">
+<mapper namespace="com.mailook.wear.dao.WearRecordDao">
+    <!--entity-->
+    <resultMap id="wearRecord" type="com.mailook.wear.entity.WearRecord">
+        <id property="wearRecordId" column="wear_record_id"/>
+        <result property="userId" column="user_id"/>
+        <result property="recommendationId" column="recommendation_id"/>
+        <result property="wornDate" column="worn_date"/>
+        <result property="situation" column="situation"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+    <!--dto : 여러 줄로 나오는 결과를 착용 기록 한 건과 그 안의 옷 목록으로 묶기 위해서 씀 (for문 X)-->
+    <resultMap id="wearHistory" type="com.mailook.wear.dto.WearRecordResponse">
+        <id property="wearRecordId" column="wear_record_id"/>
+        <result property="recommendationId" column="recommendation_id"/>
+        <result property="wornDate" column="worn_date"/>
+        <result property="feedbackPreference" column="feedback_preference"/>
+        <result property="feedbackMemo" column="feedback_memo"/>
+        <result property="feelsLike" column="feels_like"/>
+        <collection property="clothes" ofType="com.mailook.wear.dto.WearRecordClothesItem"
+                    notNullColumn="clothes_id">
+            <id property="clothesId" column="clothes_id"/>
+            <result property="name" column="clothes_name"/>
+        </collection>
+    </resultMap>
+
+    <!-- 사용자의 날짜 범위 내 착용 기록을 옷·피드백·체감온도와 함께 최신순으로 조회한다.
+         같은 옷 묶음은 기록당 한 벌만 표시하고, 삭제된 옷도 과거 기록에 포함한다. -->
+    <select id="findHistory" resultMap="wearHistory" resultOrdered="true">
+        SELECT history.wear_record_id, history.recommendation_id, history.worn_date, history.clothes_id, history.clothes_name,
+               history.feedback_preference, history.feedback_memo, history.feels_like
+        FROM (
+            SELECT DISTINCT ON (w.wear_record_id, c.same_group_id)
+                   w.wear_record_id, w.recommendation_id, w.worn_date, c.clothes_id, c.name AS clothes_name,
+                   f.preference AS feedback_preference, f.memo AS feedback_memo,
+                   weather.feels_like
+            FROM wear_records w
+            LEFT JOIN wear_record_items i ON i.wear_record_id = w.wear_record_id
+            LEFT JOIN clothes c ON c.clothes_id = i.clothes_id AND c.user_id = w.user_id
+            LEFT JOIN feedbacks f ON f.wear_record_id = w.wear_record_id AND f.user_id = w.user_id
+            LEFT JOIN weather_snapshots weather ON weather.weather_snapshot_id = f.weather_snapshot_id
+            WHERE w.user_id = #{userId}
+              AND w.worn_date BETWEEN #{from} AND #{to}
+            ORDER BY w.wear_record_id, c.same_group_id, c.clothes_id
+        ) history
+        ORDER BY history.worn_date DESC, history.wear_record_id DESC, history.clothes_id
+    </select>
 </mapper>
