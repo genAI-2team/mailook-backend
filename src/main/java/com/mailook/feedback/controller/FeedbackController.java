@@ -1,4 +1,43 @@
 package com.mailook.feedback.controller;
 
+import com.mailook.feedback.dto.FeedbackCreateRequest;
+import com.mailook.feedback.dto.FeedbackCreateResponse;
+import com.mailook.feedback.service.FeedbackService;
+import com.mailook.global.exception.BusinessException;
+import com.mailook.global.exception.ErrorCode;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+// 피드백 저장. 성향 정리 LLM은 아직 부르지 않는다.
+@RestController
+@RequestMapping("/api/feedbacks")
 public class FeedbackController {
+
+    private final FeedbackService feedbackService;
+
+    public FeedbackController(FeedbackService feedbackService) {
+        this.feedbackService = feedbackService;
+    }
+
+    // 로그인한 사용자의 착용 기록에 피드백을 남긴다.
+    // 멱등성 처리는 wearRecordId에서 UNIQUE로 한다.
+    @PostMapping
+    public FeedbackCreateResponse create(@AuthenticationPrincipal Jwt jwt,
+                                         @RequestBody FeedbackCreateRequest request) {
+        if (request == null || request.getWearRecordId() == null || request.getPreference() == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, null);
+        }
+        return feedbackService.create(loginUserId(jwt), request);
+    }
+
+    private Long loginUserId(Jwt jwt) {
+        if (jwt == null || !(jwt.getClaim("userId") instanceof Number userId)) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED, null);
+        }
+        return userId.longValue();
+    }
 }
