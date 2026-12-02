@@ -22,7 +22,9 @@ public class StorageService {
 
     /** 사용자의 삭제되지 않은 보관 위치를 등록 순서대로 조회한다. */
     public List<StorageResponse> findAll(long userId) {
-        return storageDao.findAllWithClothesCount(userId, UNASSIGNED_NAME);
+        return storageDao.findAllWithClothesCount(userId, UNASSIGNED_NAME).stream()
+                .map(this::toResponse)
+                .toList();
     }
 
     /** 사용자의 보관 위치를 등록하고, 생성된 위치 ID와 이름을 반환한다. */
@@ -32,7 +34,7 @@ public class StorageService {
         location.setName(validateName(name));
         // 등록 후 DB가 생성한 위치 ID가 location에 설정된다.
         storageDao.insert(location);
-        return new StorageResponse(location.getStorageLocationId(), location.getName(), 0);
+        return toResponse(location);
     }
 
     @Transactional
@@ -41,7 +43,11 @@ public class StorageService {
         if (storageDao.update(userId, storageLocationId, trimmedName) == 0) {
             throw new BusinessException(ErrorCode.STORAGE_LOCATION_NOT_FOUND, null);
         }
-        return storageDao.findWithClothesCount(userId, storageLocationId);
+        return toResponse(storageDao.findWithClothesCount(userId, storageLocationId));
+    }
+
+    private StorageResponse toResponse(StorageLocation location) {
+        return new StorageResponse(location.getStorageLocationId(), location.getName(), location.getClothesCount());
     }
 
     @Transactional

@@ -7,6 +7,7 @@
         <result property="name" column="name"/>
         <result property="deletedAt" column="deleted_at"/>
         <result property="createdAt" column="created_at"/>
+        <result property="clothesCount" column="clothes_count"/>
     </resultMap>
 
     <insert id="insert" useGeneratedKeys="true"
@@ -37,15 +38,7 @@
     </update>
 
     <!-- 보관 위치 관리 화면에서 사용하는 위치별 옷 수와 지정 없음 항목이다. -->
-    <resultMap id="storageSummary" type="com.mailook.closet.dto.StorageResponse">
-        <constructor>
-            <idArg column="storage_location_id" javaType="java.lang.Long"/>
-            <arg column="name" javaType="java.lang.String"/>
-            <arg column="clothes_count" javaType="_long"/>
-        </constructor>
-    </resultMap>
-
-    <select id="findAllWithClothesCount" resultMap="storageSummary">
+    <select id="findAllWithClothesCount" resultMap="storageLocation">
         WITH clothes_counts AS (
             SELECT storage_location_id, COUNT(*) AS clothes_count
             FROM clothes
@@ -62,7 +55,7 @@
         ORDER BY storage_location_id NULLS FIRST
     </select>
 
-    <select id="findWithClothesCount" resultMap="storageSummary">
+    <select id="findWithClothesCount" resultMap="storageLocation">
         SELECT s.storage_location_id, s.name,
                (SELECT COUNT(*) FROM clothes c
                 WHERE c.user_id = s.user_id AND c.storage_location_id = s.storage_location_id
