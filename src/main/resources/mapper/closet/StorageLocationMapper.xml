@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.mailook.closet.dao.StorageLocationDao">
+<mapper namespace="com.mailook.closet.dao.StorageDao">
     <resultMap id="storageLocation" type="com.mailook.closet.entity.StorageLocation">
         <id property="storageLocationId" column="storage_location_id"/>
         <result property="userId" column="user_id"/>
@@ -34,5 +34,55 @@
         SET name = #{name}
         WHERE user_id = #{userId} AND storage_location_id = #{storageLocationId}
           AND deleted_at IS NULL
+    </update>
+
+    <!-- 보관 위치 관리 화면에서 사용하는 위치별 옷 수와 지정 없음 항목이다. -->
+    <resultMap id="storageSummary" type="com.mailook.closet.dto.StorageResponse">
+        <constructor>
+            <idArg column="storage_location_id" javaType="java.lang.Long"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="clothes_count" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findAllWithClothesCount" resultMap="storageSummary">
+        WITH clothes_counts AS (
+            SELECT storage_location_id, COUNT(*) AS clothes_count
+            FROM clothes
+            WHERE user_id = #{userId} AND deleted_at IS NULL
+            GROUP BY storage_location_id
+        )
+        SELECT s.storage_location_id, s.name, COALESCE(c.clothes_count, 0) AS clothes_count
+        FROM storage_locations s
+        LEFT JOIN clothes_counts c ON c.storage_location_id = s.storage_location_id
+        WHERE s.user_id = #{userId} AND s.deleted_at IS NULL
+        UNION ALL
+        SELECT CAST(NULL AS BIGINT), #{unassignedName,jdbcType=VARCHAR},
+               COALESCE((SELECT clothes_count FROM clothes_counts WHERE storage_location_id IS NULL), 0)
+        ORDER BY storage_location_id NULLS FIRST
+    </select>
+
+    <select id="findWithClothesCount" resultMap="storageSummary">
+        SELECT s.storage_location_id, s.name,
+               (SELECT COUNT(*) FROM clothes c
+                WHERE c.user_id = s.user_id AND c.storage_location_id = s.storage_location_id
+                  AND c.deleted_at IS NULL) AS clothes_count
+        FROM storage_locations s
+        WHERE s.user_id = #{userId} AND s.storage_location_id = #{storageLocationId}
+          AND s.deleted_at IS NULL
+    </select>
+
+    <!-- 위치 삭제와 연결 해제는 StorageService의 한 트랜잭션에서 실행한다. -->
+    <update id="delete">
+        UPDATE storage_locations
+        SET deleted_at = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId} AND storage_location_id = #{storageLocationId}
+          AND deleted_at IS NULL
+    </update>
+
+    <update id="clearClothesLocation">
+        UPDATE clothes
+        SET storage_location_id = NULL, updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId} AND storage_location_id = #{storageLocationId}
     </update>
 </mapper>

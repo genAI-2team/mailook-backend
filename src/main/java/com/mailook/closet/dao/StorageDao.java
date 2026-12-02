@@ -5,12 +5,13 @@ import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import com.mailook.closet.dto.StorageResponse;
 import com.mailook.closet.entity.StorageLocation;
 
 
 // 옷 보관하는 DAO
 @Mapper
-public interface StorageLocationDao {
+public interface StorageDao {
 
     // 사용자의 새 보관 위치를 등록하고 등록된 행 수를 반환한다.
     int insert(StorageLocation location);
@@ -31,5 +32,11 @@ public interface StorageLocationDao {
     int delete(@Param("userId") Long userId,
             @Param("storageLocationId") Long storageLocationId);
 
+    List<StorageResponse> findAllWithClothesCount(
+            @Param("userId") long userId, @Param("unassignedName") String unassignedName);
 
+    StorageResponse findWithClothesCount(@Param("userId") long userId,
+            @Param("storageLocationId") long storageLocationId);
+
+    int clearClothesLocation(@Param("userId") long userId, @Param("storageLocationId") long storageLocationId);
 }

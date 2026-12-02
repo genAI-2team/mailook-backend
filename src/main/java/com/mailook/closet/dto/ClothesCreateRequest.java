@@ -13,16 +13,12 @@ import lombok.NoArgsConstructor;
 
 /**
  * 옷 등록 시 multipart 요청의 data 부분으로 받는 옷 정보.
- * 사진은 브라우저에 저장하며, photoKey로 해당 사진을 찾는다.
+ * 사진 파일은 별도의 image 부분으로 받는다.
  */
 @Data 
 @AllArgsConstructor 
 @NoArgsConstructor 
 public class ClothesCreateRequest {
-    private Long clothesId;
-    private Long userId;
-    private String photoKey;
-
     private String name;  //옷 이름
     private ClothesCategory category;   // 옷 종류 - 큰 카테고리
     private String subType;  // 세부 카테고리
@@ -45,9 +41,6 @@ public class ClothesCreateRequest {
 
     // 사용자가 AI 분류값을 수정했는지 여부
     private boolean userEdited;
-
-    // 같은 옷 묶음 ID. 새 옷은 자기 clothesId, 복사한 옷은 원본의 sameGroupId
-    private Long sameGroupId;
 
     // 여러 벌 등록 시 첫 번째 벌을 포함한 각 벌의 보관 위치
     private List<ClothesPieceCreateRequest> pieces;

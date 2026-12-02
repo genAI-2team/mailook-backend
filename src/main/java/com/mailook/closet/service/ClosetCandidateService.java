@@ -1,8 +1,23 @@
 package com.mailook.closet.service;
 
+import java.util.List;
+
 import org.springframework.stereotype.Service;
+
+import com.mailook.closet.dao.ClothesDao;
+import com.mailook.closet.entity.Clothes;
+import com.mailook.closet.enums.ClothesCategory;
+import com.mailook.closet.enums.StorageStatus;
 
 @Service
 public class ClosetCandidateService {
-    //추천 후보 조회 서비스(ClosetCandidateService) 모양을 최수인, 강민주가 서로 맞추기 
+    private final ClothesDao clothesDao;
+
+    public ClosetCandidateService(ClothesDao clothesDao) {
+        this.clothesDao = clothesDao;
+    }
+
+    public List<Clothes> getCandidates(long userId, ClothesCategory category) {
+        return clothesDao.findAllByUserId(userId, category, StorageStatus.AVAILABLE);
+    }
 }

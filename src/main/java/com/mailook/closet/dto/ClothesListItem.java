@@ -19,5 +19,4 @@ public class ClothesListItem {
     private final String imageUrl; // 화면에서 사용할 사진 주소. 사진이 없으면 null
     private final StorageStatus storageStatus;
     private final String storageLocationName; // 보관 위치를 지정하지 않았으면 null
-    private final String photoKey; // 브라우저에 저장된 사진의 키
 }
