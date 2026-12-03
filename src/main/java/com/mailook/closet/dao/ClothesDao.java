@@ -5,9 +5,7 @@ import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
-import com.mailook.closet.dto.ClothesClassification;
 import com.mailook.closet.dto.ClothesPieceCreateRequest;
-import com.mailook.closet.dto.ClothesUpdateRequest;
 import com.mailook.closet.entity.Clothes;
 import com.mailook.closet.enums.ClothesCategory;
 import com.mailook.closet.enums.OccasionTag;
@@ -22,8 +20,7 @@ public interface ClothesDao {
     // 전달받은 보관 위치마다 한 벌씩 같은 묶음으로 등록한다.
     public int insertBatch(@Param("clothes") Clothes clothes, @Param("pieces") List<ClothesPieceCreateRequest> pieces);
     // 사용자 소유의 활성 옷 정보를 수정한다. 기본 정보가 달라지면 직접 수정 상태로 표시한다.
-    int update(@Param("userId") long userId, @Param("clothesId") long clothesId,
-            @Param("changes") ClothesUpdateRequest changes);
+    int update(@Param("changes") Clothes changes, @Param("locationSpecified") boolean locationSpecified);
 
     // 카테고리와 보관 상태 조건에 맞는 활성 옷을 묶음당 한 벌씩 조회한다.
     public List<Clothes> findAllByUserId(
@@ -47,19 +44,10 @@ public interface ClothesDao {
     int insertTags(@Param("clothesId") long clothesId, @Param("tags") List<OccasionTag> tags);
 
     // 요청에 포함된 보관 위치와 상태만 수정한다. 위치가 명시된 경우 null로 해제할 수 있다.
-    int updateStorage(
-            @Param("userId") long userId,
-            @Param("clothesId") long clothesId,
-            @Param("locationSpecified") boolean locationSpecified,
-            @Param("storageLocationId") Long storageLocationId,
-            @Param("storageStatus") StorageStatus storageStatus);
+    int updateStorage(@Param("changes") Clothes changes, @Param("locationSpecified") boolean locationSpecified);
 
     // 사진 경로가 일치하고 사용자가 직접 수정하지 않은 활성 옷에 AI 분류 결과를 반영한다.
-    int updateClassification(
-            @Param("userId") long userId,
-            @Param("clothesId") long clothesId,
-            @Param("imageUrl") String imageUrl,
-            @Param("result") ClothesClassification result);
+    int updateClassification(Clothes clothes);
 
     // 사용자 소유의 활성 옷에 새 사진 경로를 저장한다.
     int updatePhoto(@Param("userId") long userId, @Param("clothesId") long clothesId,

@@ -152,7 +152,7 @@
                 IS DISTINCT FROM ROW(#{changes.name}, #{changes.category}, #{changes.subType},
                     #{changes.material}, #{changes.clo,jdbcType=NUMERIC},
                     #{changes.breathability,jdbcType=SMALLINT}, #{changes.neckCover}),
-            <if test="changes.locationSpecified">
+            <if test="locationSpecified">
                 storage_location_id = #{changes.storageLocationId,jdbcType=BIGINT},
             </if>
             <if test="changes.storageStatus != null">
@@ -160,8 +160,8 @@
             </if>
             updated_at = CURRENT_TIMESTAMP
         </set>
-        WHERE user_id = #{userId}
-          AND clothes_id = #{clothesId}
+        WHERE user_id = #{changes.userId}
+          AND clothes_id = #{changes.clothesId}
           AND deleted_at IS NULL
     </update>
 
@@ -170,15 +170,15 @@
         UPDATE clothes
         <set>
             <if test="locationSpecified">
-                storage_location_id = #{storageLocationId,jdbcType=BIGINT},
+                storage_location_id = #{changes.storageLocationId,jdbcType=BIGINT},
             </if>
-            <if test="storageStatus != null">
-                storage_status = #{storageStatus,jdbcType=VARCHAR},
+            <if test="changes.storageStatus != null">
+                storage_status = #{changes.storageStatus,jdbcType=VARCHAR},
             </if>
             updated_at = CURRENT_TIMESTAMP
         </set>
-        WHERE user_id = #{userId}
-          AND clothes_id = #{clothesId}
+        WHERE user_id = #{changes.userId}
+          AND clothes_id = #{changes.clothesId}
           AND deleted_at IS NULL
     </update>
 
@@ -190,15 +190,15 @@
     </update>
 
     <!-- 분류 대상 사진이 그대로이고 사용자가 직접 수정하지 않은 옷에 AI 결과를 반영한다. -->
-    <update id="updateClassification">
+    <update id="updateClassification" parameterType="com.mailook.closet.entity.Clothes">
         UPDATE clothes
-        SET name = #{result.name},
-            category = #{result.category},
-            sub_type = #{result.subType},
-            material = #{result.material},
-            clo = #{result.clo,jdbcType=NUMERIC},
-            neck_cover = #{result.neckCover},
-            breathability = #{result.breathability,jdbcType=SMALLINT},
+        SET name = #{name},
+            category = #{category},
+            sub_type = #{subType},
+            material = #{material},
+            clo = #{clo,jdbcType=NUMERIC},
+            neck_cover = #{neckCover},
+            breathability = #{breathability,jdbcType=SMALLINT},
             updated_at = CURRENT_TIMESTAMP
         WHERE user_id = #{userId}
           AND clothes_id = #{clothesId}

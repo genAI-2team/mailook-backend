@@ -1,11 +1,16 @@
 package com.mailook.closet.service;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mailook.closet.dao.StorageLocationDao;
+import com.mailook.closet.dto.StorageClothesCount;
 import com.mailook.closet.dto.StorageResponse;
 import com.mailook.closet.entity.StorageLocation;
 import com.mailook.global.exception.BusinessException;
@@ -23,10 +28,21 @@ public class StorageLocationService {
     }
 
     /** 활성 보관 위치를 위치별 옷 수와 함께 조회한다. 목록 맨 앞에는 '지정 없음' 항목이 온다. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<StorageResponse> findAll(long userId) {
-        return storageDao.findAllWithClothesCount(userId, UNASSIGNED_NAME).stream()
-                .map(location -> toResponse(location))
-                .toList();
+        List<StorageLocation> locations = storageDao.findAllByUserId(userId);
+        Map<Long, Long> counts = new HashMap<>();
+        for (StorageClothesCount count : storageDao.countClothesByLocation(userId)) {
+            counts.put(count.getStorageLocationId(), count.getClothesCount());
+        }
+
+        List<StorageResponse> responses = new ArrayList<>(locations.size() + 1);
+        responses.add(new StorageResponse(null, UNASSIGNED_NAME, counts.getOrDefault(null, 0L)));
+        for (StorageLocation location : locations) {
+            Long locationId = location.getStorageLocationId();
+            responses.add(new StorageResponse(locationId, location.getName(), counts.getOrDefault(locationId, 0L)));
+        }
+        return responses;
     }
 
     /** 사용자의 보관 위치를 등록하고, 생성된 위치 ID와 이름을 반환한다. */
@@ -36,7 +52,7 @@ public class StorageLocationService {
         location.setName(validateName(name));
         // 등록 후 DB가 생성한 위치 ID가 location에 설정된다.
         storageDao.insert(location);
-        return toResponse(location);
+        return new StorageResponse(location.getStorageLocationId(), location.getName(), 0);
     }
 
     /** 본인 소유의 활성 보관 위치 이름을 바꾸고, 변경된 이름과 옷 수를 반환한다. */
@@ -47,12 +63,8 @@ public class StorageLocationService {
             throw new BusinessException(ErrorCode.STORAGE_LOCATION_NOT_FOUND, null);
         }
         // 이름 변경 후 현재 옷 수까지 조회해 응답에 담는다.
-        return toResponse(storageDao.findWithClothesCount(userId, storageLocationId));
-    }
-
-    /** 조회하거나 생성한 보관 위치를 화면에 필요한 응답 형식으로 변환한다. */
-    private StorageResponse toResponse(StorageLocation location) {
-        return new StorageResponse(location.getStorageLocationId(), location.getName(), location.getClothesCount());
+        long clothesCount = storageDao.countClothesAtLocation(userId, storageLocationId);
+        return new StorageResponse(storageLocationId, trimmedName, clothesCount);
     }
 
     /** 보관 위치를 논리 삭제하고, 연결된 옷의 위치를 같은 트랜잭션에서 '지정 없음'으로 바꾼다. */

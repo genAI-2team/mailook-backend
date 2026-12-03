@@ -191,7 +191,7 @@ public class ClothesService {
             }
             if (photoClassification != null) {
                 // SQL이 직접 수정된 옷을 보호하며 AI 결과는 직접 수정으로 기록하지 않는다.
-                clothesDao.updateClassification(userId, clothesId, imageUrl, photoClassification);
+                saveClassification(userId, clothesId, imageUrl, photoClassification);
             }
         }
         if (request.getPieces() != null) {
@@ -223,22 +223,30 @@ public class ClothesService {
                 || category == null || request.getMaterial() == null) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "옷 이름, 분류, 종류와 소재를 확인해 주세요.", null);
         }
-        if (category == ClothesCategory.CARRY_ITEM) {
-            request.setClo(null);
-            request.setBreathability(null);
-        } else if (request.getClo() == null || request.getClo().signum() < 0
+        boolean wearable = category != ClothesCategory.CARRY_ITEM;
+        if (wearable && (request.getClo() == null || request.getClo().signum() < 0
                 || request.getClo().compareTo(new BigDecimal("9.99")) > 0
                 || request.getBreathability() == null || request.getBreathability() < 1
-                || request.getBreathability() > 3) {
+                || request.getBreathability() > 3)) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "보온력과 통풍을 확인해 주세요.", null);
         }
-        request.setName(name);
-        request.setSubType(subType);
-        request.setNeckCover(category == ClothesCategory.TOP && Boolean.TRUE.equals(request.getNeckCover()));
         if (request.isLocationSpecified()) {
             validateStorageLocation(userId, request.getStorageLocationId());
         }
-        if (clothesDao.update(userId, clothesId, request) == 0) {
+
+        Clothes changes = new Clothes();
+        changes.setUserId(userId);
+        changes.setClothesId(clothesId);
+        changes.setName(name);
+        changes.setCategory(category);
+        changes.setSubType(subType);
+        changes.setMaterial(request.getMaterial());
+        changes.setClo(wearable ? request.getClo() : null);
+        changes.setBreathability(wearable ? request.getBreathability() : null);
+        changes.setNeckCover(category == ClothesCategory.TOP && Boolean.TRUE.equals(request.getNeckCover()));
+        changes.setStorageLocationId(request.getStorageLocationId());
+        changes.setStorageStatus(request.getStorageStatus());
+        if (clothesDao.update(changes, request.isLocationSpecified()) == 0) {
             throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, null);
         }
     }
@@ -278,7 +286,12 @@ public class ClothesService {
         if (locationSpecified) {
             validateStorageLocation(userId, storageLocationId);
         }
-        int updated = clothesDao.updateStorage(userId, clothesId, locationSpecified, storageLocationId, storageStatus);
+        Clothes changes = new Clothes();
+        changes.setUserId(userId);
+        changes.setClothesId(clothesId);
+        changes.setStorageLocationId(storageLocationId);
+        changes.setStorageStatus(storageStatus);
+        int updated = clothesDao.updateStorage(changes, locationSpecified);
         if (updated == 0) {
             throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, null);
         }
@@ -378,10 +391,25 @@ public class ClothesService {
             result = clothesClassifier.classify(photo.getContentType(), photo.getBytes());
         }
         // AI 호출 중 사진 경로가 바뀌거나, 옷이 삭제 또는 직접 수정되면 갱신하지 않는다.
-        if (clothesDao.updateClassification(userId, clothesId, imageUrl, result) == 0) {
+        if (saveClassification(userId, clothesId, imageUrl, result) == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "분류 도중 옷 정보가 변경되었습니다.");
         }
         return result;
+    }
+
+    private int saveClassification(long userId, long clothesId, String imageUrl, ClothesClassification result) {
+        Clothes clothes = new Clothes();
+        clothes.setUserId(userId);
+        clothes.setClothesId(clothesId);
+        clothes.setImageUrl(imageUrl);
+        clothes.setName(result.getName());
+        clothes.setCategory(result.getCategory());
+        clothes.setSubType(result.getSubType());
+        clothes.setMaterial(result.getMaterial());
+        clothes.setClo(result.getClo());
+        clothes.setNeckCover(result.isNeckCover());
+        clothes.setBreathability(result.getBreathability());
+        return clothesDao.updateClassification(clothes);
     }
 
     /** 소유권을 확인한 후 옷 사진을 읽어 반환한다. */

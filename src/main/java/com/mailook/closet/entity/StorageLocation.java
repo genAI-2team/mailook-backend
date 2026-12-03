@@ -25,7 +25,4 @@ public class StorageLocation {
     // 보관 위치를 처음 등록한 시각
     private Date createdAt;
 
-    // 요약 조회에서 계산한 옷 수.
-    private long clothesCount;
-
 }

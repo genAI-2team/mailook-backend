@@ -7,7 +7,6 @@
         <result property="name" column="name"/>
         <result property="deletedAt" column="deleted_at"/>
         <result property="createdAt" column="created_at"/>
-        <result property="clothesCount" column="clothes_count"/>
     </resultMap>
 
     <!-- 보관 위치를 등록하고 DB가 생성한 ID를 엔티티에 채운다. -->
@@ -41,35 +40,20 @@
           AND deleted_at IS NULL
     </update>
 
-    <!-- 삭제되지 않은 옷을 위치별로 세고, ID가 null인 '지정 없음' 항목을 목록 맨 앞에 둔다. -->
-    <select id="findAllWithClothesCount" resultMap="storageLocation">
-        WITH clothes_counts AS (
-            SELECT storage_location_id, COUNT(*) AS clothes_count
-            FROM clothes
-            WHERE user_id = #{userId} AND deleted_at IS NULL
-            GROUP BY storage_location_id
-        )
-        SELECT s.storage_location_id, s.user_id, s.name, s.deleted_at, s.created_at,
-               COALESCE(c.clothes_count, 0) AS clothes_count
-        FROM storage_locations s
-        LEFT JOIN clothes_counts c ON c.storage_location_id = s.storage_location_id
-        WHERE s.user_id = #{userId} AND s.deleted_at IS NULL
-        UNION ALL
-        SELECT CAST(NULL AS BIGINT), CAST(#{userId} AS BIGINT), #{unassignedName,jdbcType=VARCHAR},
-               CAST(NULL AS TIMESTAMP), CAST(NULL AS TIMESTAMP),
-               COALESCE((SELECT clothes_count FROM clothes_counts WHERE storage_location_id IS NULL), 0)
-        ORDER BY storage_location_id NULLS FIRST
+    <!-- 삭제되지 않은 옷을 위치별로 센다. 위치가 없는 옷은 null 그룹에 포함된다. -->
+    <select id="countClothesByLocation" resultType="com.mailook.closet.dto.StorageClothesCount">
+        SELECT storage_location_id, COUNT(*) AS clothes_count
+        FROM clothes
+        WHERE user_id = #{userId} AND deleted_at IS NULL
+        GROUP BY storage_location_id
     </select>
 
-    <!-- 활성 보관 위치 한 곳을 삭제되지 않은 옷의 수와 함께 조회한다. -->
-    <select id="findWithClothesCount" resultMap="storageLocation">
-        SELECT s.storage_location_id, s.user_id, s.name, s.deleted_at, s.created_at,
-               (SELECT COUNT(*) FROM clothes c
-                WHERE c.user_id = s.user_id AND c.storage_location_id = s.storage_location_id
-                  AND c.deleted_at IS NULL) AS clothes_count
-        FROM storage_locations s
-        WHERE s.user_id = #{userId} AND s.storage_location_id = #{storageLocationId}
-          AND s.deleted_at IS NULL
+    <!-- 이름을 변경한 위치에 연결된 활성 옷만 센다. -->
+    <select id="countClothesAtLocation" resultType="long">
+        SELECT COUNT(*)
+        FROM clothes
+        WHERE user_id = #{userId} AND storage_location_id = #{storageLocationId}
+          AND deleted_at IS NULL
     </select>
 
     <!-- 위치에 삭제 시각을 기록한다. 옷과의 연결 해제는 같은 서비스 트랜잭션에서 실행한다. -->
