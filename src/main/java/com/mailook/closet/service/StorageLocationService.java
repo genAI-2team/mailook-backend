@@ -10,7 +10,6 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mailook.closet.dao.StorageLocationDao;
-import com.mailook.closet.dto.StorageClothesCount;
 import com.mailook.closet.dto.StorageResponse;
 import com.mailook.closet.entity.StorageLocation;
 import com.mailook.global.exception.BusinessException;
@@ -32,8 +31,9 @@ public class StorageLocationService {
     public List<StorageResponse> findAll(long userId) {
         List<StorageLocation> locations = storageDao.findAllByUserId(userId);
         Map<Long, Long> counts = new HashMap<>();
-        for (StorageClothesCount count : storageDao.countClothesByLocation(userId)) {
-            counts.put(count.getStorageLocationId(), count.getClothesCount());
+        for (StorageLocation clothesLocation : storageDao.findClothesLocations(userId)) {
+            Long locationId = clothesLocation.getStorageLocationId();
+            counts.put(locationId, counts.getOrDefault(locationId, 0L) + 1);
         }
 
         List<StorageResponse> responses = new ArrayList<>(locations.size() + 1);

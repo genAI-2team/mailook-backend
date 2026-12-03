@@ -40,12 +40,11 @@
           AND deleted_at IS NULL
     </update>
 
-    <!-- 삭제되지 않은 옷을 위치별로 센다. 위치가 없는 옷은 null 그룹에 포함된다. -->
-    <select id="countClothesByLocation" resultType="com.mailook.closet.dto.StorageClothesCount">
-        SELECT storage_location_id, COUNT(*) AS clothes_count
+    <!-- 위치 ID가 null인 행도 매핑되도록 값이 있는 사용자 ID를 함께 조회한다. -->
+    <select id="findClothesLocations" resultMap="storageLocation">
+        SELECT storage_location_id, user_id
         FROM clothes
         WHERE user_id = #{userId} AND deleted_at IS NULL
-        GROUP BY storage_location_id
     </select>
 
     <!-- 이름을 변경한 위치에 연결된 활성 옷만 센다. -->
