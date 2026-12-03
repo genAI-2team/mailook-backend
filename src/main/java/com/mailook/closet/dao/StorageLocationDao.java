@@ -5,6 +5,7 @@ import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import com.mailook.closet.dto.StorageClothesCount;
 import com.mailook.closet.entity.StorageLocation;
 
 /** 사용자별 보관 위치와 위치에 연결된 옷을 관리하는 MyBatis 인터페이스다. */
@@ -31,11 +32,10 @@ public interface StorageLocationDao {
             @Param("storageLocationId") Long storageLocationId);
 
     // 활성 보관 위치별 옷 수와 위치가 지정되지 않은 옷의 수를 함께 조회한다.
-    public List<StorageLocation> findAllWithClothesCount(
-            @Param("userId") long userId, @Param("unassignedName") String unassignedName);
+    List<StorageClothesCount> countClothesByLocation(@Param("userId") long userId);
 
-    // 활성 보관 위치 한 곳의 이름과 삭제되지 않은 옷의 수를 조회한다.
-    public StorageLocation findWithClothesCount(@Param("userId") long userId,
+    // 보관 위치 한 곳에 연결된 삭제되지 않은 옷의 수를 조회한다.
+    long countClothesAtLocation(@Param("userId") long userId,
             @Param("storageLocationId") long storageLocationId);
 
     // 삭제한 위치에 연결된 옷의 보관 위치 ID를 null로 바꾼다.
