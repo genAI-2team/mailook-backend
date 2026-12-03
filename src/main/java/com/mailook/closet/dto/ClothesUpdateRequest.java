@@ -10,7 +10,7 @@ import com.mailook.closet.enums.OccasionTag;
 import lombok.Getter;
 import lombok.Setter;
 
-/** 옷 정보와 보관 항목을 수정하는 요청이다. */
+/** 옷 수정 시 multipart 요청의 data 부분으로 받는 옷 정보다. */
 @Getter
 @Setter
 public class ClothesUpdateRequest extends StorageUpdateRequest {
@@ -21,6 +21,7 @@ public class ClothesUpdateRequest extends StorageUpdateRequest {
     private BigDecimal clo;
     private Integer breathability;
     private Boolean neckCover;
+    private Boolean layerable;
     private List<OccasionTag> tags;
     private List<ClothesPieceCreateRequest> pieces;
     private ClothesClassification photoClassification;

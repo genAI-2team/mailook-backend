@@ -2,9 +2,11 @@ package com.mailook.wear.dto;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 
 import com.mailook.feedback.enums.PreferenceChoice;
+import com.mailook.wear.enums.InnerLevel;
 
 import lombok.Getter;
 import lombok.Setter;
@@ -19,6 +21,8 @@ public class WearRecordResponse {
     private PreferenceChoice feedbackPreference;
     private String feedbackMemo;
     private BigDecimal feelsLike;
+    private InnerLevel innerTopLevel;
+    private InnerLevel innerBottomLevel;
 
-    private List<WearRecordClothesItem> clothes;
+    private List<WearRecordClothesItem> clothes = new ArrayList<>();
 }
