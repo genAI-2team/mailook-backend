@@ -30,8 +30,11 @@ public class ClothesCreateRequest {
     // 통풍 정도(1~3). CARRY_ITEM은 null
     private Integer breathability;
 
-    // 목을 덮는지 여부. 상의 외에는 false
+    // 목을 덮는지 여부. TOP과 ONE_PIECE 외에는 false
     private boolean neckCover;
+
+    // 안에 다른 상의를 받쳐 입을 수 있는지. TOP과 ONE_PIECE 외에는 false
+    private boolean layerable;
 
      // null이면 보관 위치 지정 없음
     private Long storageLocationId;

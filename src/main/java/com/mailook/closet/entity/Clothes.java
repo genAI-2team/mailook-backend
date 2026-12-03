@@ -32,8 +32,11 @@ public class Clothes {
     // 보온력. CARRY_ITEM은 null
     private BigDecimal clo;
 
-    // 목을 덮는지 여부. 상의 외에는 false
+    // 목을 덮는지 여부. TOP과 ONE_PIECE 외에는 false
     private boolean neckCover;
+
+    // 안에 다른 상의를 받쳐 입을 수도 있는 상의·원피스. 그 외에는 false
+    private boolean layerable;
 
     // 통풍 정도(1~3). CARRY_ITEM은 null
     private Integer breathability;

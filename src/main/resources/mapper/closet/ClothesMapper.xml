@@ -12,6 +12,7 @@
         <result property="material" column="material"/>
         <result property="clo" column="clo"/>
         <result property="neckCover" column="neck_cover"/>
+        <result property="layerable" column="layerable"/>
         <result property="breathability" column="breathability"/>
         <result property="storageStatus" column="storage_status"/>
         <result property="imageUrl" column="image_url"/>
@@ -25,13 +26,13 @@
     <!-- 선택 조건에 맞는 활성 옷을 조회하고, 같은 묶음에서는 ID가 가장 큰 한 벌을 목록에 표시한다. -->
     <select id="findAllByUserId" resultMap="clothes">
         SELECT c.clothes_id, c.user_id, c.storage_location_id, c.name,
-               c.category, c.sub_type, c.material, c.clo, c.neck_cover,
+               c.category, c.sub_type, c.material, c.clo, c.neck_cover, c.layerable,
                c.breathability, c.storage_status, c.image_url,
                c.user_edited, c.same_group_id, c.deleted_at, c.created_at, c.updated_at
         FROM (
             SELECT DISTINCT ON (COALESCE(same_group_id, clothes_id))
                    clothes_id, user_id, storage_location_id, name, category,
-                   sub_type, material, clo, neck_cover, breathability,
+                   sub_type, material, clo, neck_cover, layerable, breathability,
                    storage_status, image_url, user_edited, same_group_id,
                    deleted_at, created_at, updated_at
             FROM clothes
@@ -45,17 +46,33 @@
             ORDER BY COALESCE(same_group_id, clothes_id), clothes_id DESC
         ) c
         ORDER BY c.clothes_id DESC
+        LIMIT #{limit} OFFSET #{offset}
     </select>
 
-    <!-- 로그인한 사용자가 소유한 옷 한 벌의 DB 정보를 가져옵니다. 상세 조회, 복사, 재분류에서 공통으로 사용 -->
+    <select id="countByUserId" resultType="long">
+        SELECT COUNT(*)
+        FROM (
+            SELECT DISTINCT ON (COALESCE(same_group_id, clothes_id)) clothes_id
+            FROM clothes
+            WHERE user_id = #{userId} AND deleted_at IS NULL
+            <if test="category != null">
+                AND category = #{category,jdbcType=VARCHAR}
+            </if>
+            <if test="storageStatus != null">
+                AND storage_status = #{storageStatus,jdbcType=VARCHAR}
+            </if>
+        ) grouped
+    </select>
+
+    <!-- 로그인한 사용자가 소유한 옷 한 벌의 DB 정보를 가져옵니다. 상세 조회와 복사에서 공통으로 사용 -->
     <select id="findByUserIdAndClothesId" resultMap="clothes">
         SELECT c.*
         FROM clothes c
         WHERE c.user_id = #{userId} AND c.clothes_id = #{clothesId} AND c.deleted_at IS NULL
     </select>
 
-    <!-- 같은 옷 묶음의 태그는 최초 등록 행에 저장하고, 교체하는 동안 그 행을 잠근다. -->
-    <select id="lockGroupRoot" resultType="long">
+    <!-- 태그를 저장하는 묶음 대표 옷 ID를 조회한다. -->
+    <select id="findGroupRoot" resultType="long">
         SELECT root.clothes_id
         FROM clothes selected
         JOIN clothes root ON root.clothes_id = COALESCE(selected.same_group_id, selected.clothes_id)
@@ -64,7 +81,6 @@
           AND selected.clothes_id = #{clothesId}
           AND selected.deleted_at IS NULL
           AND root.deleted_at IS NULL
-        FOR UPDATE OF root
     </select>
 
     <!-- 묶음의 대표 옷 ID로 상황 태그를 조회한다. -->
@@ -96,82 +112,56 @@
 
         INSERT INTO clothes (
             clothes_id, user_id, storage_location_id, name, category,
-            sub_type, material, clo, neck_cover, breathability,
+            sub_type, material, clo, neck_cover, layerable, breathability,
             storage_status, image_url, user_edited, same_group_id
         ) VALUES (
             #{clothesId}, #{userId}, #{storageLocationId}, #{name}, #{category},
-            #{subType}, #{material}, #{clo}, #{neckCover}, #{breathability},
+            #{subType}, #{material}, #{clo}, #{neckCover}, #{layerable}, #{breathability},
             COALESCE(#{storageStatus,jdbcType=VARCHAR}, 'AVAILABLE'),
             #{imageUrl}, #{userEdited},
             COALESCE(#{sameGroupId,jdbcType=BIGINT}, CAST(#{clothesId} AS BIGINT))
         )
     </insert>
 
-    <!-- 벌마다 다른 보관 위치로 등록하되 사진과 묶음 ID를 공유한다. -->
-    <insert id="insertBatch">
-        <selectKey keyProperty="clothes.clothesId" resultType="java.lang.Long" order="BEFORE">
-            SELECT nextval('clothes_clothes_id_seq')
-        </selectKey>
-
-        INSERT INTO clothes (
-            clothes_id, user_id, storage_location_id, name, category,
-            sub_type, material, clo, neck_cover, breathability,
-            storage_status, image_url, user_edited, same_group_id
-        ) VALUES
-        <foreach collection="pieces" item="piece" index="index" separator=",">
-            (
-                <choose>
-                    <when test="index == 0">#{clothes.clothesId}</when>
-                    <otherwise>nextval('clothes_clothes_id_seq')</otherwise>
-                </choose>,
-                #{clothes.userId}, #{piece.storageLocationId,jdbcType=BIGINT},
-                #{clothes.name}, #{clothes.category}, #{clothes.subType}, #{clothes.material},
-                #{clothes.clo}, #{clothes.neckCover}, #{clothes.breathability},
-                COALESCE(#{clothes.storageStatus,jdbcType=VARCHAR}, 'AVAILABLE'),
-                #{clothes.imageUrl}, #{clothes.userEdited},
-                <choose>
-                    <when test="clothes.sameGroupId != null">#{clothes.sameGroupId}</when>
-                    <otherwise>#{clothes.clothesId}</otherwise>
-                </choose>
-            )
-        </foreach>
-    </insert>
-
-    <!-- 기본 옷 정보가 달라지면 직접 수정 상태로 기록한다. 보관 항목은 요청에 포함된 경우 갱신한다. -->
+    <!-- 이름·분류·보온은 같은 묶음 전체에 반영한다. 보관 위치와 상태는 고른 그 벌만 바꾼다. -->
     <update id="update">
-        UPDATE clothes
-        <set>
-            name = #{changes.name},
+        UPDATE clothes c
+        SET name = #{changes.name},
             category = #{changes.category},
             sub_type = #{changes.subType},
             material = #{changes.material},
             clo = #{changes.clo,jdbcType=NUMERIC},
             breathability = #{changes.breathability,jdbcType=SMALLINT},
             neck_cover = #{changes.neckCover},
-            user_edited = user_edited OR ROW(name, category, sub_type, material, clo, breathability, neck_cover)
+            layerable = #{changes.layerable},
+            user_edited = c.user_edited OR ROW(c.name, c.category, c.sub_type, c.material, c.clo, c.breathability, c.neck_cover, c.layerable)
                 IS DISTINCT FROM ROW(#{changes.name}, #{changes.category}, #{changes.subType},
                     #{changes.material}, #{changes.clo,jdbcType=NUMERIC},
-                    #{changes.breathability,jdbcType=SMALLINT}, #{changes.neckCover}),
-            <if test="locationSpecified">
-                storage_location_id = #{changes.storageLocationId,jdbcType=BIGINT},
-            </if>
-            <if test="changes.storageStatus != null">
-                storage_status = #{changes.storageStatus},
-            </if>
+                    #{changes.breathability,jdbcType=SMALLINT}, #{changes.neckCover}, #{changes.layerable}),
+            storage_location_id = CASE
+                WHEN c.clothes_id = selected.clothes_id THEN #{changes.storageLocationId,jdbcType=BIGINT}
+                ELSE c.storage_location_id
+            END,
+            storage_status = CASE
+                WHEN c.clothes_id = selected.clothes_id AND #{changes.storageStatus,jdbcType=VARCHAR} IS NOT NULL
+                    THEN #{changes.storageStatus,jdbcType=VARCHAR}
+                ELSE c.storage_status
+            END,
             updated_at = CURRENT_TIMESTAMP
-        </set>
-        WHERE user_id = #{changes.userId}
-          AND clothes_id = #{changes.clothesId}
-          AND deleted_at IS NULL
+        FROM clothes selected
+        WHERE selected.user_id = #{changes.userId}
+          AND selected.clothes_id = #{changes.clothesId}
+          AND selected.deleted_at IS NULL
+          AND c.user_id = selected.user_id
+          AND COALESCE(c.same_group_id, c.clothes_id) = COALESCE(selected.same_group_id, selected.clothes_id)
+          AND c.deleted_at IS NULL
     </update>
 
-    <!-- 위치 키가 있으면 null로 해제할 수 있고, 상태 값이 있으면 새 상태를 저장한다. -->
+    <!-- 보관 위치를 저장한다. 없으면 지정 없음이다. 상태가 있으면 상태도 저장한다. -->
     <update id="updateStorage">
         UPDATE clothes
         <set>
-            <if test="locationSpecified">
-                storage_location_id = #{changes.storageLocationId,jdbcType=BIGINT},
-            </if>
+            storage_location_id = #{changes.storageLocationId,jdbcType=BIGINT},
             <if test="changes.storageStatus != null">
                 storage_status = #{changes.storageStatus,jdbcType=VARCHAR},
             </if>
@@ -182,29 +172,40 @@
           AND deleted_at IS NULL
     </update>
 
-    <!-- 사용자 소유의 활성 옷에 저장된 사진 경로를 갱신한다. -->
+    <!-- 같은 묶음은 사진 파일 하나를 쓰므로 경로도 함께 바꾼다. -->
     <update id="updatePhoto">
-        UPDATE clothes
+        UPDATE clothes c
         SET image_url = #{imageUrl}, updated_at = CURRENT_TIMESTAMP
-        WHERE user_id = #{userId} AND clothes_id = #{clothesId} AND deleted_at IS NULL
+        FROM clothes selected
+        WHERE selected.user_id = #{userId}
+          AND selected.clothes_id = #{clothesId}
+          AND selected.deleted_at IS NULL
+          AND c.user_id = selected.user_id
+          AND COALESCE(c.same_group_id, c.clothes_id) = COALESCE(selected.same_group_id, selected.clothes_id)
+          AND c.deleted_at IS NULL
     </update>
 
-    <!-- 분류 대상 사진이 그대로이고 사용자가 직접 수정하지 않은 옷에 AI 결과를 반영한다. -->
+    <!-- 같은 묶음에서 사진이 그대로이고 직접 수정하지 않은 옷에 AI 결과를 반영한다. -->
     <update id="updateClassification" parameterType="com.mailook.closet.entity.Clothes">
-        UPDATE clothes
+        UPDATE clothes c
         SET name = #{name},
             category = #{category},
             sub_type = #{subType},
             material = #{material},
             clo = #{clo,jdbcType=NUMERIC},
             neck_cover = #{neckCover},
+            layerable = #{layerable},
             breathability = #{breathability,jdbcType=SMALLINT},
             updated_at = CURRENT_TIMESTAMP
-        WHERE user_id = #{userId}
-          AND clothes_id = #{clothesId}
-          AND image_url IS NOT DISTINCT FROM #{imageUrl,jdbcType=VARCHAR}
-          AND deleted_at IS NULL
-          AND user_edited = FALSE
+        FROM clothes selected
+        WHERE selected.user_id = #{userId}
+          AND selected.clothes_id = #{clothesId}
+          AND selected.deleted_at IS NULL
+          AND c.user_id = selected.user_id
+          AND COALESCE(c.same_group_id, c.clothes_id) = COALESCE(selected.same_group_id, selected.clothes_id)
+          AND c.deleted_at IS NULL
+          AND c.user_edited = FALSE
+          AND c.image_url IS NOT DISTINCT FROM #{imageUrl,jdbcType=VARCHAR}
     </update>
 
     <!-- 선택한 옷과 같은 묶음의 활성 옷에 삭제 시각을 기록한다. -->
