@@ -30,6 +30,7 @@ public enum ErrorCode {
     WEAR_RECORD_LOCKED(HttpStatus.CONFLICT, "피드백이 등록된 착용 기록은 변경할 수 없습니다."),
     FEEDBACK_ALREADY_EXISTS(HttpStatus.CONFLICT, "이 착용 기록에는 이미 피드백이 있습니다."),
     FEEDBACK_CLO_MISSING(HttpStatus.BAD_REQUEST, "입은 옷의 보온력이 없어 피드백을 저장할 수 없습니다."),
+    PREFERENCE_SUMMARIZING(HttpStatus.CONFLICT, "성향을 정리하고 있어요"),
 
     PLACE_SCHEDULE_TIME_CONFLICT(HttpStatus.BAD_REQUEST, "도착 시간과 떠나는 시간이 같습니다."),
     PLACE_LOCATION_SAVE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "위치 저장에 실패했습니다."),
@@ -43,7 +44,11 @@ public enum ErrorCode {
     USER_NOT_REGISTERED(HttpStatus.UNAUTHORIZED, "미 가입회원입니다. 계정을 등록 하시기 바랍니다."),
 
     // ※ AI 오류 모음
-    AI_WEATHER_RECOMMENDATION_FAILED(HttpStatus.BAD_GATEWAY, "AI가 날씨 정보와 추천을 생성하지 못했습니다.");
+    AI_WEATHER_RECOMMENDATION_FAILED(HttpStatus.BAD_GATEWAY, "AI가 날씨 정보와 추천을 생성하지 못했습니다."),
+    CLOTHES_MULTIPLE_ITEMS(HttpStatus.UNPROCESSABLE_ENTITY, "사진에 옷이 여러 벌 있어 어떤 옷을 등록할지 판단하기 어려워요.\n등록할 옷 한 벌만 나오게 찍어 주거나 수기로 입력해주세요."),
+    CLOTHES_CLASSIFY_FAILED(HttpStatus.BAD_GATEWAY, "AI 옷 분류에 실패했습니다."),
+    DUPLICATE_EMAIL(HttpStatus.CONFLICT, "이미 사용 중인 이메일입니다."),
+    CONFLICT(HttpStatus.CONFLICT, "요청이 현재 상태와 맞지 않습니다.");
     
     // AI 오류 모음 中 세부사항
         //생성한 추천 결과를 DB에 저장하지 못 함

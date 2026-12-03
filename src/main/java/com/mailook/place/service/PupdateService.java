@@ -11,10 +11,10 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
+import com.mailook.global.exception.BusinessException;
+import com.mailook.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -30,7 +30,7 @@ public class PupdateService {
     // 3-1. 화면이 넘긴 사용자 ID를 믿지 않고 JWT의 ID·이메일과 DB의 활성 회원을 대조한다.
     private void authenticate(Long userId, String email) {
         if (userId == null || userId <= 0 || email == null || pupdateDAO.lockActiveUser(userId, email) == null)
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "다시 로그인해 주세요.");
+            throw new BusinessException(ErrorCode.UNAUTHORIZED, "다시 로그인해 주세요.", null);
     }
 
     @Transactional
@@ -46,7 +46,7 @@ public class PupdateService {
     // 3-2. 수정·삭제 대상은 반드시 본인 소유이며 삭제되지 않은 장소여야 한다.
     private Pupdate ownedPlace(Long userId, Long placeId) {
         Pupdate place = pupdateDAO.selectOwnedPlace(userId, placeId);
-        if (place == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "장소를 찾을 수 없습니다.");
+        if (place == null) throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "장소를 찾을 수 없습니다.", null);
         return place;
     }
 
@@ -135,10 +135,10 @@ public class PupdateService {
     }
 
     private void requireOne(int count) {
-        if (count != 1) throw new ResponseStatusException(HttpStatus.CONFLICT, "장소 정보가 변경되었습니다. 다시 시도해 주세요.");
+        if (count != 1) throw new BusinessException(ErrorCode.CONFLICT, "장소 정보가 변경되었습니다. 다시 시도해 주세요.", null);
     }
 
     private void invalid(String message) {
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+        throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, message, null);
     }
 }

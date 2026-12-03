@@ -1,11 +1,16 @@
-package com.mailook.user.dto;
+package com.mailook.global.dto;
 
 import java.util.stream.IntStream;
+
+import com.mailook.global.exception.BusinessException;
+import com.mailook.global.exception.ErrorCode;
 
 import lombok.Data;
 
 @Data 
 public class Pager {
+	private static final int MAX_ROWS_PER_PAGE = 50;
+
 	private int totalRows;		//전체 행수(페이징 대상이되는 행의 수)
 	private int totalPageNo;	//전체 페이지 수
 	private int totalGroupNo;	//전체 그룹 수
@@ -22,10 +27,32 @@ public class Pager {
 	private int endRowIndex;	//페이지의 마지막 행 인덱스
 
 	public Pager(int rowsPerPage, int pagesPerGroup, int totalRows, int pageNo) {
+		if (pageNo < 1 || pagesPerGroup < 1 || rowsPerPage < 1 || rowsPerPage > MAX_ROWS_PER_PAGE) {
+			throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "페이지와 개수를 확인해 주세요.", null);
+		}
+		long skip = (long) (pageNo - 1) * rowsPerPage;
+		if (skip > Integer.MAX_VALUE) {
+			throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "페이지와 개수를 확인해 주세요.", null);
+		}
+
 		this.rowsPerPage = rowsPerPage;
 		this.pagesPerGroup = pagesPerGroup;
 		this.totalRows = totalRows;
 		this.pageNo = pageNo;
+
+		if (totalRows == 0) {
+			totalPageNo = 0;
+			totalGroupNo = 0;
+			groupNo = 0;
+			startPageNo = 0;
+			endPageNo = 0;
+			pageArray = new int[0];
+			startRowNo = 0;
+			startRowIndex = 0;
+			endRowNo = 0;
+			endRowIndex = 0;
+			return;
+		}
 
 		totalPageNo = totalRows / rowsPerPage;
 		if(totalRows % rowsPerPage != 0) totalPageNo++;
