@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import com.mailook.global.exception.BusinessException;
+import com.mailook.global.exception.ErrorCode;
 import com.mailook.user.dto.SignupRequest;
 import com.mailook.user.dto.SignupReponse;
 import com.mailook.user.entity.Signup;
@@ -46,11 +48,7 @@ public class SignupController {
         signup.setNickname(request.getNickname());
         boolean registered = signupService.insert(signup, request.getLocationConsent());
         if (!registered) {
-            SignupReponse duplicate = new SignupReponse();
-            duplicate.setStatus("fail");
-            duplicate.setCode("DUPLICATE_EMAIL");
-            duplicate.setMessage("이미 사용 중인 이메일입니다.");
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(duplicate);
+            throw new BusinessException(ErrorCode.DUPLICATE_EMAIL, null);
         }
         SignupReponse response = new SignupReponse();
         response.setStatus("success");
@@ -65,27 +63,5 @@ public class SignupController {
         registeredUser.setEmail(signup.getEmail());
         response.setAccessToken(jwtProvider.createToken(registeredUser));
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
-    }
-
-    @ExceptionHandler(ResponseStatusException.class)
-    public ResponseEntity<SignupReponse> fail(ResponseStatusException error) {
-        return failure(error.getStatusCode().value(), error.getReason());
-    }
-
-    @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<SignupReponse> unreadable() {
-        return failure(400, "요청 내용을 확인해 주세요.");
-    }
-
-    @ExceptionHandler({DataAccessException.class, org.springframework.transaction.CannotCreateTransactionException.class})
-    public ResponseEntity<SignupReponse> databaseFailure() {
-        return failure(500, "회원가입 등록에 실패했습니다. 잠시 후 다시 시도해 주세요.");
-    }
-
-    private ResponseEntity<SignupReponse> failure(int status, String message) {
-        SignupReponse response = new SignupReponse();
-        response.setStatus("fail");
-        response.setMessage(message);
-        return ResponseEntity.status(status).body(response);
     }
 }
