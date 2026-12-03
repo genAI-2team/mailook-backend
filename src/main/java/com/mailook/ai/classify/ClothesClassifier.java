@@ -34,7 +34,7 @@ public class ClothesClassifier {
     private static final String OTHER_SUB_TYPE = "기타";
     private static final Map<ClothesCategory, List<String>> SUB_TYPES = Map.of(
             ClothesCategory.OUTER, List.of("코트", "패딩"),
-            ClothesCategory.TOP, List.of("니트", "셔츠", "반팔"),
+            ClothesCategory.TOP, List.of("셔츠", "반팔"),
             ClothesCategory.BOTTOM, List.of("청바지", "슬랙스"),
             ClothesCategory.SHOES, List.of("운동화", "부츠"),
             ClothesCategory.ACCESSORY, List.of("목도리", "장갑"),
@@ -42,21 +42,56 @@ public class ClothesClassifier {
 
     // LLM에 전달하는 시스템 프롬프트다. 응답 필드와 허용 범위를 지정한다.
     private static final String INSTRUCTIONS = """
-            여러 옷이 비슷하게 두드러지거나 겹쳐 있어 등록할 옷 한 벌을 확실히 고를 수 없으면
-            multipleItemsAmbiguous를 true로, classification을 null로 반환한다. 임의로 한 벌을 고르지 않는다.
-            대표 옷이나 소지품이 분명하면 배경의 다른 옷은 무시하고,
-            multipleItemsAmbiguous를 false로, classification을 다음 규칙에 따라 작성한다.
-            name은 한국어 이름 50자 이내로 작성한다.
-            category는 %s 중 하나를 표기 그대로 사용한다.
-            subType은 선택한 category에 해당하는 아래 항목 중 하나를 표기 그대로 사용한다.
-            %s
-            맞는 세부 종류가 없으면 %s를 사용한다.
-            material은 %s 중 하나를 표기 그대로 사용한다.
-            소재가 불확실하거나 소지품이면 ETC를 사용한다.
-            clo는 ISO 9920 기준 추정 보온량을 0.00부터 9.99 사이로 나타낸 값이다.
-            breathability는 통풍 정도를 나타내며 1(낮음)부터 3(높음) 사이 정수다.
-            CARRY_ITEM의 clo와 breathability는 null이다.
-            neckCover는 목을 덮는 TOP일 때만 true다.
+                [분류 대상 판단 규칙]
+
+                이미지에서 여러 벌의 옷이 비슷한 비중으로 나타나거나
+                서로 겹쳐 있어 등록할 옷 한 벌을 명확하게 식별할 수 없는 경우,
+                multipleItemsAmbiguous는 true로, classification은 null로 반환한다.
+                이 경우 임의로 옷 한 벌을 선택하지 않는다.
+
+                이미지에서 주요 분류 대상인 옷이나 소지품을 명확하게
+                식별할 수 있는 경우, 배경에 있는 다른 옷은 무시한다.
+                multipleItemsAmbiguous는 false로 반환하고,
+                classification은 아래의 분류 규칙에 따라 작성한다.
+
+                [분류 규칙]
+
+                1. name
+                분류 대상의 이름을 한국어로 50자 이내로 작성한다.
+
+                2. category
+                %s 중 하나를 선택하고, 해당 항목의 표기를 그대로 사용한다.
+
+                3. subType
+                선택한 category에 해당하는 아래의 세부 종류 중
+                하나를 선택하고, 해당 항목의 표기를 그대로 사용한다.
+
+                %s
+
+                해당하는 세부 종류가 없으면 %s를 사용한다.
+
+                4. material
+                %s 중 하나를 선택하고, 해당 항목의 표기를 그대로 사용한다.
+                소재를 명확하게 판단할 수 없거나 분류 대상이 소지품인
+                경우에는 ETC를 사용한다.
+
+                5. clo
+                ISO 9920 기준을 참고하여 의류의 보온량을 추정한다.
+                추정값은 0.00 이상 9.99 이하의 수치로 반환한다.
+                category가 CARRY_ITEM인 경우에는 null을 반환한다.
+
+                6. breathability
+                의류의 통풍 정도를 1 이상 3 이하의 정수로 반환한다.
+                - 1: 통풍 정도가 낮음
+                - 2: 통풍 정도가 보통임
+                - 3: 통풍 정도가 높음
+
+                category가 CARRY_ITEM인 경우에는 null을 반환한다.
+
+                7. neckCover
+                category가 TOP이고 해당 의류가 목을 덮는 경우에만
+                true를 반환한다.
+                그 외의 모든 경우에는 false를 반환한다.
             """.formatted(
                     Arrays.toString(ClothesCategory.values()),
                     Arrays.stream(ClothesCategory.values())

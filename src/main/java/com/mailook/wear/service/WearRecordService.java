@@ -14,6 +14,7 @@ import com.mailook.global.exception.BusinessException;
 import com.mailook.global.exception.ErrorCode;
 import com.mailook.wear.dao.WearRecordDao;
 import com.mailook.wear.dto.WearRecordClothesItem;
+import com.mailook.wear.dto.WearRecordHistoryDetail;
 import com.mailook.wear.dto.WearRecordResponse;
 import com.mailook.wear.entity.WearRecord;
 
@@ -43,7 +44,7 @@ public class WearRecordService {
             return List.of();
         }
 
-        for (WearRecord detail : wearRecordDao.findHistoryDetails(userId, from, to)) {
+        for (WearRecordHistoryDetail detail : wearRecordDao.findHistoryDetails(userId, from, to)) {
             WearRecordResponse response = responses.get(detail.getWearRecordId());
             response.setFeedbackPreference(detail.getFeedbackPreference());
             response.setFeedbackMemo(detail.getFeedbackMemo());
