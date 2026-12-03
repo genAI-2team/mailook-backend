@@ -136,7 +136,7 @@ public class ClothesController {
     public ResponseEntity<ClosetResponse> handleBusinessError(BusinessException exception) {
         ResponseEntity<ErrorResponse> response = globalExceptionHandler.handleBusinessException(exception);
         ErrorResponse error = response.getBody();
-        String message = error == null ? exception.getMessage() : error.message();
+        String message = error == null ? exception.getMessage() : error.getMessage();
         return ResponseEntity.status(response.getStatusCode())
                 .body(ClosetResponseFactory.failure(exception.getErrorCode().name(), message));
     }
