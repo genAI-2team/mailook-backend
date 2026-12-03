@@ -30,7 +30,7 @@ DROP TABLE IF EXISTS places CASCADE;
 DROP TABLE IF EXISTS user_settings CASCADE;
 DROP TABLE IF EXISTS users CASCADE;
 
--- 회원 (정동화). 이메일 로그인, 탈퇴는 상태 변경 + 30일 뒤 배치 삭제
+-- 회원. 이메일 로그인, 탈퇴는 상태 변경 + 30일 뒤 배치 삭제
 CREATE TABLE users (
                        user_id BIGSERIAL PRIMARY KEY,  -- PK
                        email VARCHAR(100) NOT NULL UNIQUE,  -- 로그인 아이디 (UNIQUE)
@@ -46,19 +46,21 @@ CREATE TABLE users (
                        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP  -- 고친 시각 (자동)
 );
 
--- 기본 설정 (정동화). users 와 1:1, 회원가입 트랜잭션에서 같이 insert
+-- 기본 설정. users 와 1:1, 회원가입 트랜잭션에서 같이 insert
 CREATE TABLE user_settings (
                                user_id BIGINT PRIMARY KEY,  -- PK 겸 FK (users)
                                warmth_style VARCHAR(30) NOT NULL DEFAULT 'ANY' CHECK (warmth_style IN ('INNER_LAYER', 'OUTER_LAYER', 'ANY')),  -- 선호하는 보온 방식: INNER_LAYER 껴입는 편 / OUTER_LAYER 겉옷을 두껍게 / ANY 상관없음
                                cold_sensitivity VARCHAR(30) NOT NULL DEFAULT 'NORMAL' CHECK (cold_sensitivity IN ('LESS', 'NORMAL', 'MORE')),  -- 추위: LESS 덜 탐 / NORMAL 비슷 / MORE 더 탐. 고치면 resetOffset 으로 cold_offset 초기화
                                heat_sensitivity VARCHAR(30) NOT NULL DEFAULT 'NORMAL' CHECK (heat_sensitivity IN ('LESS', 'NORMAL', 'MORE')),  -- 더위: LESS / NORMAL / MORE. 고치면 resetOffset 으로 heat_offset 초기화
+                               inner_top VARCHAR(30) NOT NULL DEFAULT 'NONE' CHECK (inner_top IN ('NONE', 'THIN', 'THICK', 'BOTH')),  -- 가진 내의 상의. 옷으로 등록하지 않음
+                               inner_bottom VARCHAR(30) NOT NULL DEFAULT 'NONE' CHECK (inner_bottom IN ('NONE', 'THIN', 'THICK', 'BOTH')),  -- 가진 내의 하의. 옷으로 등록하지 않음
                                unwell BOOLEAN NOT NULL DEFAULT FALSE,  -- "오늘은 몸이 안 좋아요" 켠 상태. 끌 때까지 유지
                                unwell_asked_on DATE,  -- 켠 상태에서 다시 물어본 날. 오늘과 다르면 아침에 한 번 더 물음
                                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,  -- 만든 시각 (자동)
                                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP  -- 고친 시각 (자동)
 );
 
--- 집·활동 장소 (정동화). 집(HOME)은 나가는/돌아오는 시간, 활동 장소(ACTIVITY)는 도착/떠나는 시간
+-- 집·활동 장소. 집(HOME)은 나가는/돌아오는 시간, 활동 장소(ACTIVITY)는 도착/떠나는 시간
 CREATE TABLE places (
                         place_id BIGSERIAL PRIMARY KEY,  -- PK
                         user_id BIGINT NOT NULL,  -- FK users
@@ -77,7 +79,7 @@ CREATE TABLE places (
                         updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP  -- 고친 시각 (자동)
 );
 
--- 활동 장소에 가는 요일 (정동화). 장소 1 : 요일 N
+-- 활동 장소에 가는 요일. 장소 1 : 요일 N
 CREATE TABLE place_schedules (
                                  place_id BIGINT NOT NULL,  -- FK places
                                  day_of_week VARCHAR(30) NOT NULL CHECK (day_of_week IN ('MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN')),  -- MON ~ SUN
@@ -85,7 +87,7 @@ CREATE TABLE place_schedules (
                                  PRIMARY KEY (place_id, day_of_week)
 );
 
--- 옷 보관 위치 (강민주). 이름 UNIQUE 없음
+-- 옷 보관 위치. 이름 UNIQUE 없음
 CREATE TABLE storage_locations (
                                    storage_location_id BIGSERIAL PRIMARY KEY,  -- PK
                                    user_id BIGINT NOT NULL,  -- FK users
@@ -94,17 +96,18 @@ CREATE TABLE storage_locations (
                                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP  -- 만든 시각 (자동)
 );
 
--- 옷 (강민주). 한 벌에 한 줄, 같은 옷 여러 벌은 same_group_id 로 묶음. id 는 selectKey 로 먼저 받음
+-- 옷. 한 벌에 한 줄, 같은 옷 여러 벌은 same_group_id 로 묶음. id 는 selectKey 로 먼저 받음
 CREATE TABLE clothes (
                          clothes_id BIGSERIAL PRIMARY KEY,  -- PK. selectKey(BEFORE)로 nextval 먼저 받음
                          user_id BIGINT NOT NULL,  -- FK users
                          storage_location_id BIGINT,  -- FK storage_locations. null 이면 "지정 없음"
                          name VARCHAR(50) NOT NULL,  -- 옷 이름. AI가 채우고 사용자가 고칠 수 있음
-                         category VARCHAR(30) NOT NULL CHECK (category IN ('OUTER', 'TOP', 'BOTTOM', 'SHOES', 'ACCESSORY', 'CARRY_ITEM')),  -- OUTER 아우터 / TOP 상의 / BOTTOM 하의 / SHOES 신발 / ACCESSORY 소품 / CARRY_ITEM 우산 등 챙길 것
-                         sub_type VARCHAR(30),  -- 코트, 패딩, 니트, 우산 등 세부 종류
-                         material VARCHAR(30) CHECK (material IN ('WOOL', 'COTTON', 'POLYESTER', 'DOWN', 'LINEN', 'DENIM', 'ETC')),  -- WOOL 울 / COTTON 면 / POLYESTER / DOWN 다운 / LINEN 린넨 / DENIM 데님 / ETC 기타
+                         category VARCHAR(30) NOT NULL CHECK (category IN ('OUTER', 'TOP', 'BOTTOM', 'ONE_PIECE', 'SHOES', 'SOCKS', 'ACCESSORY', 'CARRY_ITEM')),  -- OUTER 아우터 / TOP 상의 / BOTTOM 하의 / ONE_PIECE 원피스·점프수트 / SHOES 신발 / SOCKS 양말·스타킹 / ACCESSORY 소품 / CARRY_ITEM 우산 등 챙길 것
+                         sub_type VARCHAR(30),  -- 목록 값 또는 직접 입력(기타·소지품)
+                         material VARCHAR(30) CHECK (material IN ('COTTON_JERSEY', 'DENIM', 'KNIT_WOOL', 'PADDED', 'LEATHER_SUEDE', 'FLEECE_FUR', 'CORDUROY_VELVET', 'LINEN', 'WOVEN_NYLON', 'CHIFFON_LACE', 'TWEED', 'CANVAS', 'MESH', 'RUBBER', 'METAL', 'PLASTIC', 'ETC')),  -- 표면 질감 기준 17개. ETC 기타
                          clo NUMERIC(3,2),  -- 보온력 (ISO 9920). 화면 단계 = round(clo / 0.08), 변환은 화면. CARRY_ITEM 만 null
-                         neck_cover BOOLEAN NOT NULL DEFAULT FALSE,  -- 목 부분: false 드러남 / true 덮여짐. 상의만 의미
+                         neck_cover BOOLEAN NOT NULL DEFAULT FALSE,  -- 목 부분: false 드러남 / true 덮여짐. TOP과 ONE_PIECE만 의미
+                         layerable BOOLEAN NOT NULL DEFAULT FALSE,  -- 소매가 없거나 끈으로 된 상의·원피스. 안에 다른 상의를 받쳐 입을 수도 있다. TOP과 ONE_PIECE만 true
                          breathability SMALLINT,  -- 통풍 1~3. CARRY_ITEM 만 null
                          storage_status VARCHAR(30) NOT NULL DEFAULT 'AVAILABLE' CHECK (storage_status IN ('AVAILABLE', 'STORED')),  -- AVAILABLE 꺼내 둠 / STORED 보관 중 (계절 지나 넣어 둠)
                          image_url VARCHAR(500) NOT NULL,  -- 올린 사진 저장소 경로
@@ -115,32 +118,34 @@ CREATE TABLE clothes (
                          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP  -- 고친 시각 (자동)
 );
 
--- 옷의 상황 태그 (강민주). 없으면 일상복. LLM 맥락으로만 쓰고 코드로 거르지 않음
+-- 옷의 상황 태그. 없으면 일상복. LLM 맥락으로만 쓰고 코드로 거르지 않음
 CREATE TABLE clothes_occasion_tags (
                                        clothes_id BIGINT NOT NULL,  -- FK clothes
                                        tag VARCHAR(30) NOT NULL CHECK (tag IN ('OUTING', 'WORK', 'SPORTS', 'FORMAL')),  -- OUTING 외출복 / WORK 출근용 / SPORTS 운동복 / FORMAL 격식 있는 자리
                                        PRIMARY KEY (clothes_id, tag)
 );
 
--- 착용 기록 (강민주). 하루 1개, 피드백 전에는 덮어쓰고 피드백 저장되면 잠김
+-- 착용 기록. 하루 1개, 피드백 전에는 덮어쓰고 피드백 저장되면 잠김
 CREATE TABLE wear_records (
                               wear_record_id BIGSERIAL PRIMARY KEY,  -- PK
                               user_id BIGINT NOT NULL,  -- FK users
                               recommendation_id BIGINT,  -- FK recommendations. 추천에서 골랐을 때만, 직접 고르면 null
                               worn_date DATE NOT NULL,  -- 입은 날. (user_id, worn_date) UNIQUE = 하루 1개
                               situation VARCHAR(30) NOT NULL CHECK (situation IN ('INDOOR', 'OUTDOOR', 'MOVING', 'FORMAL')),  -- 오늘 상황: INDOOR 실내 위주 / OUTDOOR 야외 위주 / MOVING 이동 위주 / FORMAL 격식
+                              inner_top_level VARCHAR(30) NOT NULL DEFAULT 'NONE' CHECK (inner_top_level IN ('NONE', 'THIN', 'THICK')),  -- 그날 입은 내의 상의 단계
+                              inner_bottom_level VARCHAR(30) NOT NULL DEFAULT 'NONE' CHECK (inner_bottom_level IN ('NONE', 'THIN', 'THICK')),  -- 그날 입은 내의 하의 단계
                               created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,  -- 만든 시각 (자동)
                               UNIQUE (user_id, worn_date)
 );
 
--- 그날 실제로 입은 옷 (강민주). 추천의 '바꾸기'로 바꾼 조합도 여기에 저장
+-- 그날 실제로 입은 옷. 추천의 '바꾸기'로 바꾼 조합도 여기에 저장
 CREATE TABLE wear_record_items (
                                    wear_record_id BIGINT NOT NULL,  -- FK wear_records
                                    clothes_id BIGINT NOT NULL,  -- FK clothes
                                    PRIMARY KEY (wear_record_id, clothes_id)
 );
 
--- 추천 (최수인). 버전으로 쌓음: 다른 조합 보기·재추천은 새 줄, 이전 추천을 고치거나 지우지 않음
+-- 추천. 버전으로 쌓음: 다른 조합 보기·재추천은 새 줄, 이전 추천을 고치거나 지우지 않음
 CREATE TABLE recommendations (
                                  recommendation_id BIGSERIAL PRIMARY KEY,  -- PK
                                  user_id BIGINT NOT NULL,  -- FK users
@@ -152,7 +157,7 @@ CREATE TABLE recommendations (
 );
 CREATE INDEX idx_recommendations_user_id_recommend_date ON recommendations (user_id, recommend_date);
 
--- 추천에 쓰인 시점별 날씨 (최수인, 시점 목록은 전이레 OutdoorMomentService). FORECAST 스냅샷만 가리킴
+-- 추천에 쓰인 시점별 날씨. 시점 목록은 OutdoorMomentService. FORECAST 스냅샷만 가리킴
 CREATE TABLE recommendation_weathers (
                                          recommendation_id BIGINT NOT NULL,  -- FK recommendations
                                          seq SMALLINT NOT NULL,  -- 그날 동선 순서 (1부터)
@@ -164,7 +169,7 @@ CREATE TABLE recommendation_weathers (
                                          PRIMARY KEY (recommendation_id, seq)
 );
 
--- 추천 조합의 옷 (최수인). WEAR 입는 옷 / BRING 챙길 것. 보온 계산에는 WEAR 만
+-- 추천 조합의 옷. WEAR 입는 옷 / BRING 챙길 것. 보온 계산에는 WEAR 만
 CREATE TABLE recommendation_items (
                                       recommendation_id BIGINT NOT NULL,  -- FK recommendations
                                       clothes_id BIGINT NOT NULL,  -- FK clothes
@@ -173,7 +178,7 @@ CREATE TABLE recommendation_items (
                                       PRIMARY KEY (recommendation_id, clothes_id)
 );
 
--- 환절기 카드 (최수인, P1). 전날 배치가 만들고 홈은 읽기만
+-- 환절기 카드 (P1). 전날 배치가 만들고 홈은 읽기만
 CREATE TABLE season_alerts (
                                season_alert_id BIGSERIAL PRIMARY KEY,  -- PK
                                user_id BIGINT NOT NULL,  -- FK users
@@ -184,7 +189,7 @@ CREATE TABLE season_alerts (
                                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP  -- 만든 시각 (자동)
 );
 
--- 날씨 스냅샷 (전이레). 격자·시각 단위로 공유. 덮어쓰지도 지우지도 않고, 같은 (nx, ny, forecast_at, kind) 최신 값과 같으면 재사용
+-- 날씨 스냅샷. 격자·시각 단위로 공유. 덮어쓰지도 지우지도 않고, 같은 (nx, ny, forecast_at, kind) 최신 값과 같으면 재사용
 CREATE TABLE weather_snapshots (
                                    weather_snapshot_id BIGSERIAL PRIMARY KEY,  -- PK
                                    nx INTEGER NOT NULL,  -- 기상청 격자 X
@@ -202,7 +207,7 @@ CREATE TABLE weather_snapshots (
                                    UNIQUE (nx, ny, forecast_at, kind, base_at)
 );
 
--- 저녁 체감 피드백 (전이레). 착용 기록 1개에 피드백 1개
+-- 저녁 체감 피드백. 착용 기록 1개에 피드백 1개
 CREATE TABLE feedbacks (
                            feedback_id BIGSERIAL PRIMARY KEY,  -- PK
                            user_id BIGINT NOT NULL,  -- FK users
@@ -215,31 +220,33 @@ CREATE TABLE feedbacks (
                            weather_snapshot_id BIGINT NOT NULL,  -- FK weather_snapshots. 기준 시점의 관측 날씨(OBSERVED, 못 받으면 예보로 대신). 보정 계산에 이 체감을 씀
                            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP  -- 만든 시각 (자동)
 );
+-- 요약이 사용자별 최신 피드백을 자를 때 쓴다.
+CREATE INDEX idx_feedbacks_user_id_created_at ON feedbacks (user_id, created_at DESC);
 
--- 피드백한 날 실제 시점별 날씨 (전이레). 고른 추천의 시점 목록을 복사하고 날씨만 관측(OBSERVED)으로
+-- 피드백한 날 실제 시점별 날씨. 고른 추천의 시점 목록을 복사하고 날씨만 관측(OBSERVED)으로
 
--- 추웠던/더웠던 부위 (전이레). 선택·여러 개
+-- 추웠던/더웠던 부위. 선택·여러 개
 CREATE TABLE feedback_body_parts (
                                      feedback_id BIGINT NOT NULL,  -- FK feedbacks
                                      body_part VARCHAR(30) NOT NULL CHECK (body_part IN ('NECK', 'BODY', 'HAND', 'LEG', 'FOOT')),  -- NECK 목 / BODY 몸통 / HAND 손 / LEG 다리 / FOOT 발
                                      PRIMARY KEY (feedback_id, body_part)
 );
 
--- 그날 상황 (전이레). 선택·여러 개, 숫자 계산에는 안 쓰고 LLM 성향 문장에만 참고
+-- 그날 상황. 선택·여러 개, 숫자 계산에는 안 쓰고 LLM 성향 문장에만 참고
 CREATE TABLE feedback_day_contexts (
                                        feedback_id BIGINT NOT NULL,  -- FK feedbacks
                                        day_context VARCHAR(30) NOT NULL CHECK (day_context IN ('MOSTLY_INDOOR', 'SHORT_OUTDOOR', 'LONG_OUTDOOR', 'ACTIVE', 'INDOOR_HOT', 'INDOOR_COLD')),  -- MOSTLY_INDOOR 거의 실내 / SHORT_OUTDOOR 바깥 잠깐 / LONG_OUTDOOR 바깥 오래 / ACTIVE 많이 움직임 / INDOOR_HOT 실내 더움 / INDOOR_COLD 실내 추움
                                        PRIMARY KEY (feedback_id, day_context)
 );
 
--- 신경 쓰인 날씨 요인 (전이레). 선택·여러 개
+-- 신경 쓰인 날씨 요인. 선택·여러 개
 CREATE TABLE feedback_weather_factors (
                                           feedback_id BIGINT NOT NULL,  -- FK feedbacks
                                           weather_factor VARCHAR(30) NOT NULL CHECK (weather_factor IN ('WIND', 'HUMID', 'SUN', 'RAIN_SNOW')),  -- WIND 바람 / HUMID 습함 / SUN 햇볕 / RAIN_SNOW 비·눈
                                           PRIMARY KEY (feedback_id, weather_factor)
 );
 
--- 성향 보정값 (전이레). users 와 1:1, 회원가입 때 추위·더위 답으로 초기값
+-- 성향 보정값. users 와 1:1, 회원가입 때 추위·더위 답으로 초기값
 CREATE TABLE preferences (
                              user_id BIGINT PRIMARY KEY,  -- PK 겸 FK (users)
                              cold_offset SMALLINT NOT NULL DEFAULT 0,  -- 추위 보정 -5 ~ +5 (°C), +면 따뜻하게. 초기값 덜 탐 -4 / 비슷 0 / 더 탐 +4
@@ -257,7 +264,7 @@ CREATE TABLE preferences (
                              updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP  -- 고친 시각 (자동)
 );
 
--- AI가 정리한 유저 성향 문장 (전이레)
+-- AI가 정리한 유저 성향 문장
 CREATE TABLE preference_traits (
                                    preference_trait_id BIGSERIAL PRIMARY KEY,  -- PK
                                    user_id BIGINT NOT NULL,  -- FK users
@@ -268,7 +275,7 @@ CREATE TABLE preference_traits (
                                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP  -- 고친 시각 (자동)
 );
 
--- 성향 값이 바뀐 이력 (전이레). AI 갱신·사용자 수정·답 변경(resetOffset) 모두 기록
+-- 성향 값이 바뀐 이력. AI 갱신·사용자 수정·답 변경(resetOffset) 모두 기록
 CREATE TABLE preference_histories (
                                       preference_history_id BIGSERIAL PRIMARY KEY,  -- PK
                                       user_id BIGINT NOT NULL,  -- FK users
@@ -370,9 +377,10 @@ COMMENT ON COLUMN place_schedules.deleted_at IS 'soft delete (규칙 논의 12�
 COMMENT ON COLUMN storage_locations.name IS '안방 옷장, 창고 리빙박스 등';
 COMMENT ON COLUMN storage_locations.deleted_at IS 'soft delete (규칙 논의 12번). 지우면 이 위치에 있던 옷의 storage_location_id 를 비움 (= 지정 없음)';
 COMMENT ON COLUMN clothes.storage_location_id IS '비어 있으면 "지정 없음" (문고리에 걸어 두는 등 정해진 곳 없음, 규칙 논의 12번 추가 의견). 옷이나 보관 위치를 지우면 null 로 비움';
-COMMENT ON COLUMN clothes.sub_type IS '코트, 패딩, 니트, 우산 등 세부 종류';
+COMMENT ON COLUMN clothes.sub_type IS '목록 값 또는 직접 입력(기타·소지품)';
 COMMENT ON COLUMN clothes.clo IS '보온력 (ISO 9920 단위, 옷마다 약 0.03~0.8). AI가 종류별 기준표에서 고르고 소재·두께로 조정. 화면의 따뜻한 정도 10단계 = round(clo / 0.08)이고 0 이하는 1 (변환은 화면에서), 사용자가 10칸에서 고치면 화면이 clo = 단계 x 0.08 로 바꿔 보냄. API 는 clo 만 주고받음. CARRY_ITEM 만 null (목도리·장갑 같은 ACCESSORY 는 값 있음)';
-COMMENT ON COLUMN clothes.neck_cover IS '목 부분: false 드러남 / true 덮여짐. TOP(상의)만 의미, 나머지 종류는 항상 false';
+COMMENT ON COLUMN clothes.neck_cover IS '목 부분: false 드러남 / true 덮여짐. TOP과 ONE_PIECE만 의미, 나머지 종류는 항상 false';
+COMMENT ON COLUMN clothes.layerable IS '소매가 없거나 끈으로 된 상의·원피스. 안에 다른 상의를 받쳐 입을 수도 있고 단독으로도 입는다. TOP과 ONE_PIECE만 true. 멜빵처럼 겹쳐 입는 게 필수인 옷은 해당하지 않는다';
 COMMENT ON COLUMN clothes.breathability IS '통풍 1~3 (소재 보고 AI가 채움). CARRY_ITEM 만 null';
 COMMENT ON COLUMN clothes.image_url IS '사용자가 올린 사진의 저장소 경로 (쇼핑몰 사진도 저장해서 올림)';
 COMMENT ON COLUMN clothes.user_edited IS 'AI 분류값을 한 칸이라도 고치면 true. true 면 AI가 자동으로 다시 분류하지 않음. 사용자가 "다시 분류"를 누를 때만 AI가 채우고 false 로';
@@ -406,3 +414,42 @@ COMMENT ON COLUMN preference_traits.rejected IS '나랑 안 맞아요 → 추천
 COMMENT ON COLUMN preference_histories.field IS 'cold_offset, heat_offset, wind_sensitivity 등';
 COMMENT ON COLUMN preference_histories.reason IS 'AI 변경 근거';
 COMMENT ON COLUMN uniforms.worn_while_commuting IS 'true 입고 오감 / false 도착해서 갈아입음';
+
+-- 기존 clothes 데이터가 있는 데이터베이스에서만 아래를 실행한다.
+-- 이 파일로 빈 데이터베이스를 만들 때는 실행하지 않는다. 위 CREATE가 이미 새 값이다.
+-- ALTER TABLE clothes DROP CONSTRAINT IF EXISTS clothes_category_check;
+-- ALTER TABLE clothes ADD CONSTRAINT clothes_category_check CHECK (category IN ('OUTER', 'TOP', 'BOTTOM', 'ONE_PIECE', 'SHOES', 'SOCKS', 'ACCESSORY', 'CARRY_ITEM'));
+-- ALTER TABLE clothes DROP CONSTRAINT IF EXISTS clothes_material_check;
+-- UPDATE clothes SET material = CASE material
+--     WHEN 'WOOL' THEN 'KNIT_WOOL'
+--     WHEN 'COTTON' THEN 'COTTON_JERSEY'
+--     WHEN 'POLYESTER' THEN 'WOVEN_NYLON'
+--     WHEN 'DOWN' THEN 'PADDED'
+--     ELSE material
+-- END;
+-- ALTER TABLE clothes ADD CONSTRAINT clothes_material_check CHECK (material IN ('COTTON_JERSEY', 'DENIM', 'KNIT_WOOL', 'PADDED', 'LEATHER_SUEDE', 'FLEECE_FUR', 'CORDUROY_VELVET', 'LINEN', 'WOVEN_NYLON', 'CHIFFON_LACE', 'TWEED', 'CANVAS', 'MESH', 'RUBBER', 'METAL', 'PLASTIC', 'ETC'));
+-- ALTER TABLE clothes ADD COLUMN IF NOT EXISTS layerable BOOLEAN NOT NULL DEFAULT FALSE;
+-- UPDATE clothes SET sub_type = CASE sub_type
+--     WHEN '반팔' THEN '티셔츠'
+--     WHEN '셔츠' THEN '셔츠/블라우스'
+--     WHEN '니트' THEN '니트/스웨터'
+--     WHEN '패딩' THEN '패딩/다운'
+--     WHEN '청바지' THEN '청바지/데님팬츠'
+--     WHEN '슬랙스' THEN '슬랙스/정장바지'
+--     WHEN '운동화' THEN '스니커즈/운동화'
+--     WHEN '목도리' THEN '머플러/스카프'
+--     ELSE sub_type
+-- END;
+-- 코트, 부츠, 장갑, 소지품 세부 종류와 기타는 그대로 둔다. LINEN, DENIM, ETC 소재도 그대로 둔다.
+-- ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS inner_top VARCHAR(30) NOT NULL DEFAULT 'NONE';
+-- ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS inner_bottom VARCHAR(30) NOT NULL DEFAULT 'NONE';
+-- ALTER TABLE user_settings DROP CONSTRAINT IF EXISTS user_settings_inner_top_check;
+-- ALTER TABLE user_settings ADD CONSTRAINT user_settings_inner_top_check CHECK (inner_top IN ('NONE', 'THIN', 'THICK', 'BOTH'));
+-- ALTER TABLE user_settings DROP CONSTRAINT IF EXISTS user_settings_inner_bottom_check;
+-- ALTER TABLE user_settings ADD CONSTRAINT user_settings_inner_bottom_check CHECK (inner_bottom IN ('NONE', 'THIN', 'THICK', 'BOTH'));
+-- ALTER TABLE wear_records ADD COLUMN IF NOT EXISTS inner_top_level VARCHAR(30) NOT NULL DEFAULT 'NONE';
+-- ALTER TABLE wear_records ADD COLUMN IF NOT EXISTS inner_bottom_level VARCHAR(30) NOT NULL DEFAULT 'NONE';
+-- ALTER TABLE wear_records DROP CONSTRAINT IF EXISTS wear_records_inner_top_level_check;
+-- ALTER TABLE wear_records ADD CONSTRAINT wear_records_inner_top_level_check CHECK (inner_top_level IN ('NONE', 'THIN', 'THICK'));
+-- ALTER TABLE wear_records DROP CONSTRAINT IF EXISTS wear_records_inner_bottom_level_check;
+-- ALTER TABLE wear_records ADD CONSTRAINT wear_records_inner_bottom_level_check CHECK (inner_bottom_level IN ('NONE', 'THIN', 'THICK'));
