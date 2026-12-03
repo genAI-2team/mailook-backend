@@ -1,6 +1,5 @@
 package com.mailook.closet.controller;
 
-import java.util.List;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -20,7 +19,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 import com.mailook.closet.dto.StorageRequest;
 import com.mailook.closet.dto.ClosetResponse;
-import com.mailook.closet.dto.StorageResponse;
+import com.mailook.closet.service.ClosetResponseFactory;
 import com.mailook.closet.service.StorageLocationService;
 import com.mailook.global.exception.BusinessException;
 import com.mailook.global.exception.ErrorCode;
@@ -38,18 +37,18 @@ public class StorageLocationController {
 
     /** JWT의 userId를 사용해 로그인한 사용자의 활성 보관 위치를 조회한다. */
     @GetMapping
-    public ClosetResponse<List<StorageResponse>> getStorageLocations(
+    public ClosetResponse getStorageLocations(
             @AuthenticationPrincipal(expression = "claims['userId']") Number userId) {
-        return ClosetResponse.success(storageService.findAll(requireUserId(userId)));
+        return ClosetResponseFactory.success(storageService.findAll(requireUserId(userId)));
     }
 
     /** 요청 본문의 이름으로 보관 위치를 등록하고, 위치 ID와 이름을 201 응답으로 반환한다. */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ClosetResponse<StorageResponse> createStorageLocation(
+    public ClosetResponse createStorageLocation(
             @RequestBody StorageRequest request,
             @AuthenticationPrincipal(expression = "claims['userId']") Number userId) {
-        return ClosetResponse.success(storageService.create(requireUserId(userId), request.getName()));
+        return ClosetResponseFactory.success(storageService.create(requireUserId(userId), request.getName()));
     }
 
     /** 사용자 ID가 없으면 401 오류를 반환하고, 있으면 서비스에서 사용하는 long으로 변환한다. */
@@ -62,28 +61,28 @@ public class StorageLocationController {
 
     /** 로그인한 사용자의 보관 위치 이름을 변경하고 위치 ID와 새 이름을 반환한다. */
     @PutMapping("/{storageLocationId}")
-    public ClosetResponse<StorageResponse> updateStorageLocation(
+    public ClosetResponse updateStorageLocation(
             @PathVariable("storageLocationId") long storageLocationId,
             @RequestBody StorageRequest request,
             @AuthenticationPrincipal(expression = "claims['userId']") Number userId) {
-        return ClosetResponse.success(storageService.update(requireUserId(userId), storageLocationId, request.getName()));
+        return ClosetResponseFactory.success(storageService.update(requireUserId(userId), storageLocationId, request.getName()));
     }
 
     @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<ClosetResponse<Void>> handleBusinessError(BusinessException exception) {
+    public ResponseEntity<ClosetResponse> handleBusinessError(BusinessException exception) {
         ErrorCode code = exception.getErrorCode();
         if (code.getHttpStatus().is5xxServerError()) {
             log.error("보관 위치 처리 중 서버 오류 발생: {}", code, exception);
         }
         return ResponseEntity.status(code.getHttpStatus())
-                .body(ClosetResponse.failure(code.name(), exception.getMessage()));
+                .body(ClosetResponseFactory.failure(code.name(), exception.getMessage()));
     }
 
     // 메서드 호출 전에 발생하는 JSON·경로 변수 오류도 공통 입력 오류로 응답한다.
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
-    public ResponseEntity<ClosetResponse<Void>> handleInvalidRequest() {
+    public ResponseEntity<ClosetResponse> handleInvalidRequest() {
         ErrorCode code = ErrorCode.INVALID_INPUT_VALUE;
-        return ResponseEntity.status(code.getHttpStatus()).body(ClosetResponse.failure(code.name(), code.getMessage()));
+        return ResponseEntity.status(code.getHttpStatus()).body(ClosetResponseFactory.failure(code.name(), code.getMessage()));
     }
 
     /** 보관 위치를 삭제하고 연결된 옷의 위치를 지정 없음으로 변경한다. */

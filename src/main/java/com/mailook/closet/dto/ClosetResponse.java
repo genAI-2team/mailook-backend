@@ -1,24 +1,13 @@
 package com.mailook.closet.dto;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
 
-public record ClosetResponse<T>(boolean success, T data, Error error) {
-    public static <T> ClosetResponse<T> success(T data) {
-        return new ClosetResponse<>(true, data, null);
-    }
-
-    public static ClosetResponse<Void> failure(String code, String message) {
-        return new ClosetResponse<>(false, null, new Error(code, message));
-    }
-
-    // 기존 옷장 화면은 실패 응답의 최상위 message를 읽는다.
-    @JsonProperty("message")
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    public String legacyMessage() {
-        return error == null ? null : error.message();
-    }
-
-    public record Error(String code, String message) {
-    }
+/** 옷장과 보관 위치 API의 성공 여부, 결과 데이터, 오류 정보를 담는다. */
+@Getter
+@AllArgsConstructor
+public class ClosetResponse {
+    private final boolean success;
+    private final Object data;
+    private final ClosetErrorResponse error;
 }

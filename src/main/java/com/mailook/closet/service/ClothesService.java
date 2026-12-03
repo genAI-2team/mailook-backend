@@ -30,6 +30,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.mailook.ai.classify.ClothesClassifier;
 import com.mailook.closet.dao.ClothesDao;
 import com.mailook.closet.dao.StorageLocationDao;
 import com.mailook.closet.dto.ClothesClassification;
@@ -38,6 +39,7 @@ import com.mailook.closet.dto.ClothesListItem;
 import com.mailook.closet.dto.ClothesPhotoResponse;
 import com.mailook.closet.dto.ClothesPieceCreateRequest;
 import com.mailook.closet.dto.ClothesUpdateRequest;
+import com.mailook.closet.dto.StorageUpdateRequest;
 import com.mailook.closet.entity.Clothes;
 import com.mailook.closet.entity.StorageLocation;
 import com.mailook.closet.enums.ClothesCategory;
@@ -63,10 +65,10 @@ public class ClothesService {
     private final ClothesDao clothesDao; // 옷과 사진 저장 경로를 조회하고 등록한다.
     private final StorageLocationDao storageDao; // 보관 위치가 사용자 소유인지 확인한다.
 
-    private final ClothesPhotoClassifier clothesClassifier;
+    private final ClothesClassifier clothesClassifier;
 
     public ClothesService(ClothesDao clothesDao, StorageLocationDao storageDao,
-            ClothesPhotoClassifier clothesClassifier) {
+            ClothesClassifier clothesClassifier) {
         this.clothesDao = clothesDao;
         this.storageDao = storageDao;
         this.clothesClassifier = clothesClassifier;
@@ -150,6 +152,17 @@ public class ClothesService {
     @Transactional
     public Map<String, Object> updateClothes(long userId, long clothesId, ClothesUpdateRequest request,
             MultipartFile image) {
+        ClothesClassification photoClassification = request.getPhotoClassification();
+        if (photoClassification != null) {
+            if (image == null || hasClothesInfo(request)) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "새 사진과 분류 결과를 함께 보내 주세요.", null);
+            }
+            try {
+                clothesClassifier.checkAndAdjust(photoClassification);
+            } catch (IllegalStateException exception) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "사진 분류 결과를 확인해 주세요.", exception);
+            }
+        }
         if (request.getPieces() != null && request.getTags() == null) {
             lockGroupRoot(userId, clothesId);
         }
@@ -172,8 +185,13 @@ public class ClothesService {
                     }
                 }
             });
-            if (clothesDao.updatePhoto(userId, clothesId, userId + "/" + photo.getFileName()) == 0) {
+            String imageUrl = userId + "/" + photo.getFileName();
+            if (clothesDao.updatePhoto(userId, clothesId, imageUrl) == 0) {
                 throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, null);
+            }
+            if (photoClassification != null) {
+                // SQL이 직접 수정된 옷을 보호하며 AI 결과는 직접 수정으로 기록하지 않는다.
+                clothesDao.updateClassification(userId, clothesId, imageUrl, photoClassification);
             }
         }
         if (request.getPieces() != null) {
@@ -182,11 +200,20 @@ public class ClothesService {
         return findDetail(userId, clothesId);
     }
 
+    /** 요청에 기본 옷 정보가 하나라도 포함됐는지 확인한다. */
+    private boolean hasClothesInfo(ClothesUpdateRequest request) {
+        return request.getName() != null || request.getCategory() != null || request.getSubType() != null
+                || request.getMaterial() != null || request.getClo() != null || request.getBreathability() != null
+                || request.getNeckCover() != null;
+    }
+
     /** 옷 정보가 있으면 입력값을 검증해 저장하고, 보관 정보만 왔으면 해당 항목만 갱신한다. */
     private void updateClothesFields(long userId, long clothesId, ClothesUpdateRequest request) {
-        if (!request.hasClothesInfo()) {
-            updateClothesStorage(userId, clothesId, request.isLocationSpecified(),
-                    request.getStorageLocationId(), request.getStorageStatus());
+        if (!hasClothesInfo(request)) {
+            if (request.isLocationSpecified() || request.getStorageStatus() != null) {
+                updateClothesStorage(userId, clothesId, request.isLocationSpecified(),
+                        request.getStorageLocationId(), request.getStorageStatus());
+            }
             return;
         }
         String name = request.getName() == null ? "" : request.getName().strip();
@@ -231,6 +258,14 @@ public class ClothesService {
             clothesDao.insertTags(tagOwner, savedTags);
         }
         return savedTags;
+    }
+
+    /** 위치 키가 들어오면 null도 반영하고, 상태 키에 명시된 null은 거부한다. */
+    public void prepareStorageUpdate(StorageUpdateRequest request, boolean locationSpecified, boolean statusSpecified) {
+        if (statusSpecified && request.getStorageStatus() == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "보관 상태는 비워 둘 수 없습니다.", null);
+        }
+        request.setLocationSpecified(locationSpecified);
     }
 
     /** 요청에 포함된 보관 항목만 변경하고 수정된 옷 정보를 반환한다. */
