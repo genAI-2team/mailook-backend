@@ -40,19 +40,20 @@
           AND deleted_at IS NULL
     </update>
 
-    <!-- 위치 ID가 null인 행도 매핑되도록 값이 있는 사용자 ID를 함께 조회한다. -->
-    <select id="findClothesLocations" resultMap="storageLocation">
-        SELECT storage_location_id, user_id
-        FROM clothes
-        WHERE user_id = #{userId} AND deleted_at IS NULL
-    </select>
-
-    <!-- 이름을 변경한 위치에 연결된 활성 옷만 센다. -->
+    <!-- 보관 위치 한 곳에 연결된 활성 옷만 센다. 위치가 없으면 지정 없음을 센다. -->
     <select id="countClothesAtLocation" resultType="long">
         SELECT COUNT(*)
         FROM clothes
-        WHERE user_id = #{userId} AND storage_location_id = #{storageLocationId}
+        WHERE user_id = #{userId}
           AND deleted_at IS NULL
+        <choose>
+            <when test="storageLocationId == null">
+                AND storage_location_id IS NULL
+            </when>
+            <otherwise>
+                AND storage_location_id = #{storageLocationId}
+            </otherwise>
+        </choose>
     </select>
 
     <!-- 위치에 삭제 시각을 기록한다. 옷과의 연결 해제는 같은 서비스 트랜잭션에서 실행한다. -->

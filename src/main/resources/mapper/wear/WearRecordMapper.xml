@@ -1,49 +1,65 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.mailook.wear.dao.WearRecordDao">
-    <!-- wear_records 테이블의 기본 컬럼을 엔티티에 매핑한다. -->
-    <resultMap id="wearRecord" type="com.mailook.wear.entity.WearRecord">
+    <!-- 기간 조회 한 줄이 기록이고, 같은 기록의 옷은 clothes에 모은다. -->
+    <resultMap id="wearHistory" type="com.mailook.wear.dto.WearRecordHistory">
         <id property="wearRecordId" column="wear_record_id"/>
-        <result property="userId" column="user_id"/>
         <result property="recommendationId" column="recommendation_id"/>
         <result property="wornDate" column="worn_date"/>
-        <result property="situation" column="situation"/>
-        <result property="createdAt" column="created_at"/>
+        <result property="feedbackPreference" column="feedback_preference"/>
+        <result property="feedbackMemo" column="feedback_memo"/>
+        <result property="feelsLike" column="feels_like"/>
+        <result property="innerTopLevel" column="inner_top_level"/>
+        <result property="innerBottomLevel" column="inner_bottom_level"/>
+        <collection property="clothes" ofType="com.mailook.wear.dto.WearRecordHistory$WornClothes" notNullColumn="clothes_id">
+            <id property="clothesId" column="clothes_id"/>
+            <result property="name" column="clothes_name"/>
+            <collection property="tags" ofType="com.mailook.closet.enums.OccasionTag" notNullColumn="tag">
+                <result column="tag"/>
+            </collection>
+        </collection>
     </resultMap>
-    <!-- 로그인한 사용자의 기록만 조회한다. 시작일과 종료일을 모두 포함한다. -->
-    <sql id="historyFilter">
-        w.user_id = #{userId}
-        AND w.worn_date BETWEEN #{from} AND #{to}
-    </sql>
 
-    <!-- 날짜가 최근인 순서로 착용 기록의 기본 정보를 조회한다. -->
-    <select id="findHistory" resultMap="wearRecord">
-        SELECT w.wear_record_id, w.user_id, w.recommendation_id, w.worn_date, w.situation, w.created_at
-        FROM wear_records w
-        WHERE <include refid="historyFilter"/>
-        ORDER BY w.worn_date DESC, w.wear_record_id DESC
-    </select>
-
-    <!-- 기본 기록에 붙일 옷·피드백·체감온도를 조회한다. 관련 항목이 없어도 기록은 남긴다.
-         같은 옷 묶음은 기록당 옷 ID가 가장 작은 한 벌을 남기며, 삭제된 옷도 과거 기록에 포함한다. -->
-
-    <!--이거 코덱스 안돼서 수정이 안되는데 12:44이후에 수정할게요 ㅠㅠ-->
-    <select id="findHistoryDetails" resultType="com.mailook.wear.dto.WearRecordHistoryDetail">
-        SELECT history.wear_record_id, history.clothes_id, history.clothes_name,
-               history.feedback_preference, history.feedback_memo, history.feels_like
+    <!-- 기록과 옷, 피드백, 체감온도, 상황 태그를 한 번에 조회한다.
+         같은 묶음은 기록당 한 벌만 남긴다. 태그는 묶음 대표 옷에 있으므로 옷을 고른 뒤에 붙인다. -->
+    <select id="findHistory" resultMap="wearHistory">
+        SELECT history.wear_record_id, history.recommendation_id, history.worn_date,
+               history.clothes_id, history.clothes_name,
+               history.feedback_preference, history.feedback_memo, history.feels_like,
+               history.inner_top_level, history.inner_bottom_level,
+               tags.tag
         FROM (
-            SELECT DISTINCT ON (w.wear_record_id, c.same_group_id)
-                   w.wear_record_id, c.clothes_id, c.name AS clothes_name,
+            SELECT DISTINCT ON (w.wear_record_id, COALESCE(c.same_group_id, c.clothes_id))
+                   w.wear_record_id, w.recommendation_id, w.worn_date,
+                   c.clothes_id, c.name AS clothes_name,
+                   COALESCE(c.same_group_id, c.clothes_id) AS tag_owner_id,
                    f.preference AS feedback_preference, f.memo AS feedback_memo,
-                   weather.feels_like
+                   weather.feels_like, w.inner_top_level, w.inner_bottom_level
             FROM wear_records w
             LEFT JOIN wear_record_items i ON i.wear_record_id = w.wear_record_id
             LEFT JOIN clothes c ON c.clothes_id = i.clothes_id AND c.user_id = w.user_id
             LEFT JOIN feedbacks f ON f.wear_record_id = w.wear_record_id AND f.user_id = w.user_id
             LEFT JOIN weather_snapshots weather ON weather.weather_snapshot_id = f.weather_snapshot_id
-            WHERE <include refid="historyFilter"/>
-            ORDER BY w.wear_record_id, c.same_group_id, c.clothes_id
+            WHERE w.user_id = #{userId}
+              AND w.worn_date BETWEEN #{from} AND #{to}
+              AND w.wear_record_id IN (
+                  SELECT paged.wear_record_id
+                  FROM wear_records paged
+                  WHERE paged.user_id = #{userId}
+                    AND paged.worn_date BETWEEN #{from} AND #{to}
+                  ORDER BY paged.worn_date DESC, paged.wear_record_id DESC
+                  LIMIT #{limit} OFFSET #{offset}
+              )
+            ORDER BY w.wear_record_id, COALESCE(c.same_group_id, c.clothes_id), c.clothes_id
         ) history
-        ORDER BY history.wear_record_id, history.clothes_id
+        LEFT JOIN clothes_occasion_tags tags ON tags.clothes_id = history.tag_owner_id
+        ORDER BY history.worn_date DESC, history.wear_record_id DESC, history.clothes_id, tags.tag
+    </select>
+
+    <select id="countHistory" resultType="long">
+        SELECT COUNT(*)
+        FROM wear_records
+        WHERE user_id = #{userId}
+          AND worn_date BETWEEN #{from} AND #{to}
     </select>
 </mapper>
