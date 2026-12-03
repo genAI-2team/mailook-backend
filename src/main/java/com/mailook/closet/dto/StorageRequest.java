@@ -5,6 +5,6 @@ import lombok.Setter;
 
 @Getter
 @Setter
-public class StorageLocationCreateRequest {
+public class StorageRequest {
     private String name;
 }

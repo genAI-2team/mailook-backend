@@ -11,7 +11,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor 
 public class StorageLocation {
     // DB에서 자동 생성하는 보관 위치 ID
-    private long storageLocationId;
+    private Long storageLocationId;
 
     // 이 보관 위치를 등록한 사용자의 ID
     private long userId;

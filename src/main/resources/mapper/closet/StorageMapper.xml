@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.mailook.closet.dao.StorageLocationDao">
+    <resultMap id="storageLocation" type="com.mailook.closet.entity.StorageLocation">
+        <id property="storageLocationId" column="storage_location_id"/>
+        <result property="userId" column="user_id"/>
+        <result property="name" column="name"/>
+        <result property="deletedAt" column="deleted_at"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <!-- 보관 위치를 등록하고 DB가 생성한 ID를 엔티티에 채운다. -->
+    <insert id="insert" useGeneratedKeys="true"
+            keyProperty="storageLocationId" keyColumn="storage_location_id">
+        INSERT INTO storage_locations (user_id, name)
+        VALUES (#{userId}, #{name})
+    </insert>
+
+    <!-- 사용자의 활성 보관 위치를 등록 순서대로 조회한다. -->
+    <select id="findAllByUserId" resultMap="storageLocation">
+        SELECT storage_location_id, user_id, name, deleted_at, created_at
+        FROM storage_locations
+        WHERE user_id = #{userId} AND deleted_at IS NULL
+        ORDER BY storage_location_id
+    </select>
+
+    <!-- 위치 ID와 사용자 ID가 일치하는 활성 보관 위치 한 곳을 조회한다. -->
+    <select id="findById" resultMap="storageLocation">
+        SELECT storage_location_id, user_id, name, deleted_at, created_at
+        FROM storage_locations
+        WHERE user_id = #{userId} AND storage_location_id = #{storageLocationId}
+          AND deleted_at IS NULL
+    </select>
+
+    <!-- 사용자 소유의 활성 보관 위치 이름을 변경한다. -->
+    <update id="update">
+        UPDATE storage_locations
+        SET name = #{name}
+        WHERE user_id = #{userId} AND storage_location_id = #{storageLocationId}
+          AND deleted_at IS NULL
+    </update>
+
+    <!-- 위치 ID가 null인 행도 매핑되도록 값이 있는 사용자 ID를 함께 조회한다. -->
+    <select id="findClothesLocations" resultMap="storageLocation">
+        SELECT storage_location_id, user_id
+        FROM clothes
+        WHERE user_id = #{userId} AND deleted_at IS NULL
+    </select>
+
+    <!-- 이름을 변경한 위치에 연결된 활성 옷만 센다. -->
+    <select id="countClothesAtLocation" resultType="long">
+        SELECT COUNT(*)
+        FROM clothes
+        WHERE user_id = #{userId} AND storage_location_id = #{storageLocationId}
+          AND deleted_at IS NULL
+    </select>
+
+    <!-- 위치에 삭제 시각을 기록한다. 옷과의 연결 해제는 같은 서비스 트랜잭션에서 실행한다. -->
+    <update id="delete">
+        UPDATE storage_locations
+        SET deleted_at = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId} AND storage_location_id = #{storageLocationId}
+          AND deleted_at IS NULL
+    </update>
+
+    <!-- 삭제한 위치에 연결된 옷의 보관 위치를 '지정 없음'으로 바꾼다. -->
+    <update id="clearClothesLocation">
+        UPDATE clothes
+        SET storage_location_id = NULL, updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId} AND storage_location_id = #{storageLocationId}
+    </update>
+</mapper>
