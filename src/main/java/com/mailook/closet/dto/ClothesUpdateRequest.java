@@ -23,9 +23,6 @@ public class ClothesUpdateRequest extends StorageUpdateRequest {
     private Boolean neckCover;
     private List<OccasionTag> tags;
     private List<ClothesPieceCreateRequest> pieces;
+    private ClothesClassification photoClassification;
 
-    public boolean hasClothesInfo() {
-        return name != null || category != null || subType != null || material != null
-                || clo != null || breathability != null || neckCover != null;
-    }
 }

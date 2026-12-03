@@ -22,6 +22,7 @@
         <result property="updatedAt" column="updated_at"/>
     </resultMap>
 
+    <!-- 선택 조건에 맞는 활성 옷을 조회하고, 같은 묶음에서는 ID가 가장 큰 한 벌을 목록에 표시한다. -->
     <select id="findAllByUserId" resultMap="clothes">
         SELECT c.clothes_id, c.user_id, c.storage_location_id, c.name,
                c.category, c.sub_type, c.material, c.clo, c.neck_cover,
@@ -66,16 +67,19 @@
         FOR UPDATE OF root
     </select>
 
+    <!-- 묶음의 대표 옷 ID로 상황 태그를 조회한다. -->
     <select id="findTags" resultType="com.mailook.closet.enums.OccasionTag">
         SELECT tag FROM clothes_occasion_tags
         WHERE clothes_id = #{clothesId}
         ORDER BY tag
     </select>
 
+    <!-- 태그를 교체하기 전에 대표 옷에 연결된 기존 태그를 제거한다. -->
     <delete id="deleteTags">
         DELETE FROM clothes_occasion_tags WHERE clothes_id = #{clothesId}
     </delete>
 
+    <!-- 새 태그 목록을 대표 옷에 한 번에 연결한다. -->
     <insert id="insertTags">
         INSERT INTO clothes_occasion_tags (clothes_id, tag) VALUES
         <foreach collection="tags" item="tag" separator=",">
@@ -84,6 +88,7 @@
     </insert>
 
 
+    <!-- 옷 ID를 먼저 발급한다. 기존 묶음이 없으면 이 ID를 묶음 ID로도 사용한다. -->
     <insert id="insert" parameterType="com.mailook.closet.entity.Clothes">
         <selectKey keyProperty="clothesId" resultType="java.lang.Long" order="BEFORE">
             SELECT nextval('clothes_clothes_id_seq')
@@ -102,6 +107,7 @@
         )
     </insert>
 
+    <!-- 벌마다 다른 보관 위치로 등록하되 사진과 묶음 ID를 공유한다. -->
     <insert id="insertBatch">
         <selectKey keyProperty="clothes.clothesId" resultType="java.lang.Long" order="BEFORE">
             SELECT nextval('clothes_clothes_id_seq')
@@ -131,6 +137,7 @@
         </foreach>
     </insert>
 
+    <!-- 기본 옷 정보가 달라지면 직접 수정 상태로 기록한다. 보관 항목은 요청에 포함된 경우 갱신한다. -->
     <update id="update">
         UPDATE clothes
         <set>
@@ -158,6 +165,7 @@
           AND deleted_at IS NULL
     </update>
 
+    <!-- 위치 키가 있으면 null로 해제할 수 있고, 상태 값이 있으면 새 상태를 저장한다. -->
     <update id="updateStorage">
         UPDATE clothes
         <set>
@@ -174,12 +182,14 @@
           AND deleted_at IS NULL
     </update>
 
+    <!-- 사용자 소유의 활성 옷에 저장된 사진 경로를 갱신한다. -->
     <update id="updatePhoto">
         UPDATE clothes
         SET image_url = #{imageUrl}, updated_at = CURRENT_TIMESTAMP
         WHERE user_id = #{userId} AND clothes_id = #{clothesId} AND deleted_at IS NULL
     </update>
 
+    <!-- 분류 대상 사진이 그대로이고 사용자가 직접 수정하지 않은 옷에 AI 결과를 반영한다. -->
     <update id="updateClassification">
         UPDATE clothes
         SET name = #{result.name},
@@ -197,6 +207,7 @@
           AND user_edited = FALSE
     </update>
 
+    <!-- 선택한 옷과 같은 묶음의 활성 옷에 삭제 시각을 기록한다. -->
     <update id="delete">
         UPDATE clothes c
         SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
