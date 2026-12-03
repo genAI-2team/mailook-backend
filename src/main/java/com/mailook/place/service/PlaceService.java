@@ -48,8 +48,8 @@ public class PlaceService {
             throw new BusinessException(ErrorCode.UNAUTHORIZED, null);
         }
         if (placeDAO.existsHome(userId)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "기본 장소가 이미 등록되어 있습니다. 장소 설정에서 확인해 주세요.");
+            throw new BusinessException(ErrorCode.CONFLICT,
+                    "기본 장소가 이미 등록되어 있습니다. 장소 설정에서 확인해 주세요.", null);
         }
 
         Place home = toEntity(userId, request.getHome());
