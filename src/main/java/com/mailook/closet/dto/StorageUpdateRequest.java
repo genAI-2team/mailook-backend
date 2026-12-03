@@ -9,7 +9,7 @@ import lombok.Setter;
 @Getter
 @Setter
 public class StorageUpdateRequest {
-    private boolean locationSpecified;
+    // 값이 없거나 키를 빼면 지정 없음이다.
     private Long storageLocationId;
     private StorageStatus storageStatus;
 
