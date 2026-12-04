@@ -7,10 +7,12 @@
         VALUES (#{userId}, #{field}, #{beforeValue}, #{afterValue}, #{changedBy}, #{reason})
     </insert>
 
+    <!-- 화면 이력. 값이 그대로인 기준 갱신(before = after)은 빼는다. -->
     <select id="selectByUser" resultType="PreferenceHistory">
         SELECT preference_history_id, user_id, field, before_value, after_value, changed_by, reason, created_at
         FROM preference_histories
         WHERE user_id = #{userId}
+          AND before_value IS DISTINCT FROM after_value
         ORDER BY created_at DESC
         LIMIT #{limit}
         OFFSET #{offset}

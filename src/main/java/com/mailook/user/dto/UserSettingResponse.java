@@ -1,6 +1,7 @@
 package com.mailook.user.dto;
 
 import java.time.LocalDate;
+import com.mailook.user.enums.InnerOwnership;
 import com.mailook.user.enums.SensitivityLevel;
 import com.mailook.user.enums.WarmthStyle;
 import lombok.Data;
@@ -13,6 +14,8 @@ public class UserSettingResponse {
     private WarmthStyle warmthStyle;
     private SensitivityLevel coldSensitivity;
     private SensitivityLevel heatSensitivity;
+    private InnerOwnership innerTop;
+    private InnerOwnership innerBottom;
     private boolean unwell;
     private LocalDate unwellAskedOn;
 }

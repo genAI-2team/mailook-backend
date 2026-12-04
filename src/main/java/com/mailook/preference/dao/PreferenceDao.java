@@ -2,6 +2,7 @@ package com.mailook.preference.dao;
 
 import com.mailook.preference.entity.Preference;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface PreferenceDao {
@@ -16,9 +17,9 @@ public interface PreferenceDao {
     // 추위·더위 보정과 feedbackCount를 수정
     int updateOffsets(Preference preference);
 
-    // 바람·습도·햇볕 민감도를 수정. updatedAt을 갱신한다
-    int updateSensitivities(Preference preference);
-
     // 사용자가 직접 고칠 때 값과 해당 값에 대한 잠금 처리(Locked)를 설정
     int updateByUser(Preference preference);
+
+    // 최근 피드백이 summarized_at보다 늦고, 저장된 지 withinMinutes분 이내면 true.
+    boolean isSummarizing(@Param("userId") Long userId, @Param("withinMinutes") int withinMinutes);
 }

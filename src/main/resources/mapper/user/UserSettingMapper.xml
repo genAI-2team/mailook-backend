@@ -4,7 +4,7 @@
 
     <sql id="userSettingColumns">
         user_id, warmth_style, cold_sensitivity, heat_sensitivity,
-        unwell, unwell_asked_on, created_at, updated_at
+        inner_top, inner_bottom, unwell, unwell_asked_on, created_at, updated_at
     </sql>
 
     <select id="selectByUserId" resultType="UserSetting">
@@ -15,9 +15,11 @@
 
     <insert id="insert" parameterType="UserSetting">
         INSERT INTO user_settings (
-            user_id, warmth_style, cold_sensitivity, heat_sensitivity, unwell, unwell_asked_on
+            user_id, warmth_style, cold_sensitivity, heat_sensitivity, inner_top, inner_bottom,
+            unwell, unwell_asked_on
         ) VALUES (
-            #{userId}, #{warmthStyle}, #{coldSensitivity}, #{heatSensitivity}, #{unwell}, #{unwellAskedOn}
+            #{userId}, #{warmthStyle}, #{coldSensitivity}, #{heatSensitivity},
+            #{innerTop}, #{innerBottom}, #{unwell}, #{unwellAskedOn}
         )
     </insert>
 
@@ -26,6 +28,8 @@
         SET warmth_style = #{warmthStyle},
             cold_sensitivity = #{coldSensitivity},
             heat_sensitivity = #{heatSensitivity},
+            inner_top = #{innerTop},
+            inner_bottom = #{innerBottom},
             updated_at = CURRENT_TIMESTAMP
         WHERE user_id = #{userId}
     </update>
