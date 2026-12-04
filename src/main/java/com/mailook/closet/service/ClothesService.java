@@ -28,6 +28,7 @@ import com.mailook.closet.enums.OccasionTag;
 import com.mailook.closet.enums.StorageStatus;
 import com.mailook.global.exception.BusinessException;
 import com.mailook.global.exception.ErrorCode;
+import com.mailook.util.ImageCompressionUtil;
 
 /** 사용자별 옷 목록과 사진을 조회하고, 새 옷을 사진 및 보관 위치와 함께 등록한다. */
 @Service
@@ -35,29 +36,32 @@ public class ClothesService {
     private static final Logger log = LoggerFactory.getLogger(ClothesService.class);
     private static final String TEMP_PHOTO_URL = "/images/login-outfit.png";
     private static final String UUID_PATTERN = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
-    // 2026-12-04 변경 후: 원본 파일명과 기존 UUID 폴더 경로를 모두 인식한다.
     private static final Pattern PHOTO_KEY_SUFFIX = Pattern.compile(
             "(?:" + UUID_PATTERN + "/)?(?!\\.{1,2}$)[^/\\\\\\p{Cc}]+");
 
     private final ClothesDao clothesDao; // 옷과 사진 저장 경로를 조회하고 등록한다.
     private final StorageLocationDao storageDao; // 보관 위치가 사용자 소유인지 확인한다.
-
     private final ClothesClassifier clothesClassifier;
 
     private final R2StorageService r2StorageService;
+
+    private final ImageCompressionUtil imageCompressionUtil;
 
     public ClothesService(
             ClothesDao clothesDao,
             StorageLocationDao storageDao,
             ClothesClassifier clothesClassifier,
-            R2StorageService r2StorageService) {
+            R2StorageService r2StorageService,
+            ImageCompressionUtil imageCompressionUtil) {
 
         this.clothesDao = clothesDao;
         this.storageDao = storageDao;
         this.clothesClassifier = clothesClassifier;
 
         this.r2StorageService = r2StorageService;
+        this.imageCompressionUtil = imageCompressionUtil;
     }
+
     /** 카테고리와 보관 상태로 사용자의 옷을 페이지 단위로 조회한다. */
     public List<Clothes> findAll(long userId, ClothesCategory category, StorageStatus storageStatus,
             int limit, int offset) {
@@ -77,7 +81,8 @@ public class ClothesService {
             return null;
         }
         return isOwnedPhotoKey(clothes.getUserId(), key)
-                ? "/api/clothes/" + clothes.getClothesId() + "/photo" : TEMP_PHOTO_URL;
+                ? "/api/clothes/" + clothes.getClothesId() + "/photo"
+                : TEMP_PHOTO_URL;
     }
 
     private boolean isOwnedPhotoKey(long userId, String key) {
@@ -198,10 +203,34 @@ public class ClothesService {
     /** 등록 전 미리보기용으로 첨부 사진을 AI에 보내고, 결과만 반환한다. */
     public ClothesClassification classifyClothes(MultipartFile image) {
         MediaType contentType = MediaType.parseMediaType(validatePhoto(image));
+
         try {
-            return clothesClassifier.classify(contentType, image.getBytes());
+            // 백엔드 이미지 조건부 압축
+            byte[] compressedImage = imageCompressionUtil.compressImage(image);
+
+            // JPEG로 변환된 경우 이미지 형식 변경
+            if (compressedImage.length >= 3
+                    && (compressedImage[0] & 0xFF) == 0xFF
+                    && (compressedImage[1] & 0xFF) == 0xD8
+                    && (compressedImage[2] & 0xFF) == 0xFF) {
+
+                contentType = MediaType.IMAGE_JPEG;
+            }
+
+            // 압축 전후 용량 확인
+            log.info("AI 분석 이미지 용량: {} KiB -> {} KiB",
+                    image.getSize() / 1024.0,
+                    compressedImage.length / 1024.0);
+
+            // 압축된 이미지로 LLM 호출
+            return clothesClassifier.classify(
+                    contentType, compressedImage);
+
         } catch (IOException exception) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "옷 사진을 읽을 수 없습니다.", exception);
+            throw new BusinessException(
+                    ErrorCode.INVALID_INPUT_VALUE,
+                    "옷 사진을 읽을 수 없습니다.",
+                    exception);
         }
     }
 
@@ -302,7 +331,6 @@ public class ClothesService {
         return contentType;
     }
 
-
     // 한 벌에 한 줄이다. 첫 벌의 id가 묶음 id가 되고, 같은 묶음의 다음 벌은 그 id를 넣는다.
     private Long insertPieces(Clothes template, List<Long> pieceLocations) {
         Long groupId = template.getSameGroupId();
@@ -349,164 +377,3 @@ public class ClothesService {
         }
     }
 }
-
-// 2026-12-04 변경 전
-//
-// [-6,4 +5,0]
-// import java.nio.file.Files;
-// import java.nio.file.LinkOption;
-// import java.nio.file.NoSuchFileException;
-// import java.nio.file.Path;
-//
-// [-13 +8,0]
-// import java.util.UUID;
-//
-// [-17 +13,0]
-// import org.springframework.http.MediaTypeFactory;
-//
-// [-37 +35]
-//     // 클라우드 주소를 내려주기 전까지 프런트의 public 폴더에 있는 이미지를 사용한다.
-//
-// [-39,3 +37,4]
-//     private static final String LOCAL_PHOTO_PREFIX = "local-storage:";
-//     private static final Pattern PHOTO_FILENAME = Pattern.compile(
-//             "photo-(?:[0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\.(jpg|png|gif)");
-//
-// [-48,2 +47,8]
-//     public ClothesService(ClothesDao clothesDao, StorageLocationDao storageDao,
-//             ClothesClassifier clothesClassifier) {
-//
-// [-53 +57,0]
-//     }
-//
-// [-67 +73]
-//     /** 저장된 사진 경로를 화면용 주소로 바꾼다. 클라우드 연결 시 이곳에서 표시할 URL을 만든다. */
-//
-// [-69,2 +75,2]
-//         String storedImagePath = clothes.getImageUrl();
-//         if (storedImagePath == null || storedImagePath.isBlank()) {
-//
-// [-73,5 +79,2]
-//         if (browserPhotoKey(storedImagePath) != null) {
-//             return storedImagePath;
-//         }
-//         return storedPhotoPath(clothes.getUserId(), storedImagePath) == null
-//                 ? TEMP_PHOTO_URL : "/api/clothes/" + clothes.getClothesId() + "/photo";
-//
-// [-80,4 +83,4]
-//     /** 브라우저에 저장된 사진 주소에서 저장 키를 추출한다. */
-//     private String browserPhotoKey(String imageUrl) {
-//         return imageUrl != null && imageUrl.startsWith(LOCAL_PHOTO_PREFIX)
-//                 ? imageUrl.substring(LOCAL_PHOTO_PREFIX.length()) : null;
-//
-// [-123,14 +126,4]
-//         Path photo = image == null ? null : savePhoto(userId, image);
-//         try {
-//             if (photo != null) {
-//                 String imageUrl = userId + "/" + photo.getFileName();
-//                 if (clothesDao.updatePhoto(userId, clothesId, imageUrl) == 0) {
-//                     throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, null);
-//                 }
-//                 if (photoClassification != null) {
-//                     // SQL이 직접 수정된 옷을 보호하며 AI 결과는 직접 수정으로 기록하지 않는다.
-//                     saveClassification(userId, clothesId, imageUrl, photoClassification);
-//                 }
-//             }
-//             if (pieceLocations != null) {
-//                 copyClothes(userId, clothesId, pieceLocations);
-//
-// [-138,8 +131,2]
-//             return findOwned(userId, clothesId);
-//         } catch (RuntimeException exception) {
-//             if (photo != null) {
-//                 try {
-//                     Files.deleteIfExists(photo);
-//                 } catch (IOException cleanupError) {
-//                     exception.addSuppressed(cleanupError);
-//                 }
-//
-// [-147 +133,0]
-//             throw exception;
-//
-// [-236,18 +226,2]
-//         return readPhoto(userId, findOwned(userId, clothesId).getImageUrl());
-//     }
-//
-//     /** 사용자 폴더와 허용된 파일 이름을 확인한 뒤 사진 경로를 만든다. */
-//     private Path storedPhotoPath(long userId, String imageUrl) {
-//         String prefix = userId + "/";
-//         if (imageUrl == null || !imageUrl.startsWith(prefix)) {
-//             return null;
-//         }
-//         String filename = imageUrl.substring(prefix.length());
-//         return PHOTO_FILENAME.matcher(filename).matches() ? photoDirectory(userId).resolve(filename) : null;
-//     }
-//
-//     /** 소유권 확인을 마친 옷의 저장 경로에서 사진 파일을 읽는다. */
-//     private ClothesPhotoResponse readPhoto(long userId, String imageUrl) {
-//         Path photo = storedPhotoPath(userId, imageUrl);
-//         if (photo == null || Files.isSymbolicLink(photo.getParent())
-//                 || !Files.isRegularFile(photo, LinkOption.NOFOLLOW_LINKS)) {
-//
-// [-256,19 +230]
-//         // 확장자로 응답 형식을 정하고 파일 내용을 바이트 배열로 읽는다.
-//         try {
-//             // 파일 이름의 확장자로 응답에 넣을 이미지 형식을 찾는다. 예를 들어 .png는 image/png다.
-//             MediaType contentType = MediaTypeFactory.getMediaType(photo.getFileName().toString())
-//                     // 형식을 찾지 못하면 일반 파일 데이터 형식을 사용한다.
-//                     .orElse(MediaType.APPLICATION_OCTET_STREAM);
-//             return new ClothesPhotoResponse(contentType, Files.readAllBytes(photo));
-//         } catch (NoSuchFileException exception) {
-//             // 파일을 읽으려는 시점에 사진이 없으면 404를 반환한다.
-//             throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, "옷 사진을 찾을 수 없습니다.", exception);
-//         } catch (IOException exception) {
-//             // 그 외의 파일 읽기 오류는 서버 오류인 500으로 응답한다.
-//             throw new BusinessException(ErrorCode.CLOTHES_LOAD_FAILED, "옷 사진을 읽을 수 없습니다.", exception);
-//         }
-//     }
-//
-//     /** 서버 실행 계정의 홈 디렉터리 아래에 있는 사용자별 사진 폴더 경로를 만든다. */
-//     private Path photoDirectory(long userId) {
-//         return Path.of(System.getProperty("user.home"), ".mailook", "clothes-photos", Long.toString(userId));
-//
-// [-291,15 +247,5]
-//         Path photo = savePhoto(userId, image);
-//         clothes.setImageUrl(userId + "/" + photo.getFileName());
-//         try {
-//             if (pieceLocations == null) {
-//                 clothesDao.insert(clothes);
-//             } else {
-//                 insertPieces(clothes, pieceLocations);
-//             }
-//         } catch (RuntimeException exception) {
-//             try {
-//                 Files.deleteIfExists(photo);
-//             } catch (IOException cleanupError) {
-//                 exception.addSuppressed(cleanupError);
-//             }
-//             throw exception;
-//
-// [-309,22 +255,16]
-//     /** 업로드한 사진을 검증하고 사용자별 폴더에 저장한다. */
-//     private Path savePhoto(long userId, MultipartFile image) {
-//         String contentType = validatePhoto(image);
-//         String extension = contentType.equals("image/jpeg") ? "jpg" : contentType.substring("image/".length());
-//         Path directory = photoDirectory(userId);
-//         Path photo = directory.resolve("photo-" + UUID.randomUUID() + "." + extension);
-//         try {
-//             Files.createDirectories(directory);
-//             if (Files.isSymbolicLink(directory)) {
-//                 throw new IOException("Invalid clothes photo directory");
-//             }
-//             try (var input = image.getInputStream()) {
-//                 Files.copy(input, photo);
-//             }
-//             return photo;
-//         } catch (IOException exception) {
-//             try {
-//                 Files.deleteIfExists(photo);
-//             } catch (IOException cleanupError) {
-//                 exception.addSuppressed(cleanupError);
-//             }
-//             throw new BusinessException(ErrorCode.CLOTHES_CREATE_FAILED, exception);
-// 2026-12-04 변경 전 끝
