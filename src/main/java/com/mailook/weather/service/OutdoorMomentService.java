@@ -1,4 +1,211 @@
 package com.mailook.weather.service;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import com.mailook.global.enums.WeatherMoment;
+import com.mailook.place.entity.Pupdate;
+import com.mailook.place.enums.PlaceEnvironment;
+import com.mailook.place.enums.PlaceType;
+import com.mailook.weather.dto.OutdoorMoment;
+import com.mailook.weather.entity.WeatherSnapshot;
+import com.mailook.weather.enums.WeatherKind;
+import org.springframework.stereotype.Service;
+
+// 장소 일정으로 그날 밖에 있는 시점을 만든다. 동선은 부르는 쪽이 넘긴다. 기준 시점을 고르지는 않는다.
+@Service
 public class OutdoorMomentService {
+
+    private static final double SPLIT_TEMP = 20;
+
+    private final WeatherService weatherService;
+
+    public OutdoorMomentService(WeatherService weatherService) {
+        this.weatherService = weatherService;
+    }
+
+    // 동선은 부르는 쪽이 넘긴다.
+    // 집 출발을 첫 기준으로 시각을 잡는다. 다음 도착이 앞 장소 도착(첫 장소는 집 출발)보다 이르면 그날부터 하루를 더한다.
+    // 한 장소에서 출발이 도착보다 이르면 출발은 도착 다음날이다.
+    // 이동 시각은 앞 장소 출발과 다음 장소 도착 중 이른 쪽이다. 겹치지 않으면 앞 장소 출발과 같다.
+    public List<OutdoorMoment> build(Long userId, LocalDate date, List<Pupdate> route) {
+        if (userId == null || date == null || route == null || route.isEmpty()) {
+            return List.of();
+        }
+        Pupdate home = null;
+        List<Pupdate> activities = new ArrayList<>();
+        for (Pupdate place : route) {
+            if (place.getPlaceType() == PlaceType.HOME && home == null) {
+                home = place;
+                continue;
+            }
+            activities.add(place);
+        }
+        if (home == null) {
+            return List.of();
+        }
+        List<OutdoorMoment> moments = new ArrayList<>();
+        if (activities.isEmpty()) {
+            addExtremes(moments, home, date.atTime(12, 0), date.atTime(18, 0), WeatherMoment.DAYTIME);
+            sortByForecastAt(moments);
+            number(moments);
+            return moments;
+        }
+
+        LocalDateTime departAt = roll(date, home.getDepartTime(), null);
+        LocalDateTime anchor = departAt;
+        List<LocalDateTime> arrives = new ArrayList<>();
+        List<LocalDateTime> leaves = new ArrayList<>();
+        for (Pupdate activity : activities) {
+            LocalDateTime arriveAt = roll(date, activity.getArriveTime(), anchor);
+            LocalDateTime leaveAt = roll(date, activity.getLeaveTime(), arriveAt != null ? arriveAt : anchor);
+            arrives.add(arriveAt);
+            leaves.add(leaveAt);
+            anchor = mark(anchor, arriveAt);
+        }
+
+        addTravel(moments, home, activities.getFirst(), departAt, WeatherMoment.DEPART);
+        for (int index = 0; index < activities.size(); index++) {
+            Pupdate activity = activities.get(index);
+            if (index > 0) {
+                addTravel(moments, activities.get(index - 1), activity,
+                        earlier(leaves.get(index - 1), arrives.get(index)), WeatherMoment.MOVE);
+            }
+            if (activity.getEnvironment() == PlaceEnvironment.OUTDOOR
+                    || activity.getEnvironment() == PlaceEnvironment.MIXED) {
+                addStay(moments, activity, arrives.get(index), leaves.get(index));
+            }
+        }
+        addTravel(moments, activities.getLast(), home, leaves.getLast(), WeatherMoment.RETURN);
+        sortByForecastAt(moments);
+        number(moments);
+        return moments;
+    }
+
+    // seq가 시간 순서가 되도록 한다. 같은 시각은 넣은 순서를 유지한다.
+    private void sortByForecastAt(List<OutdoorMoment> moments) {
+        moments.sort(Comparator.comparing(OutdoorMoment::getForecastAt, Comparator.nullsLast(Comparator.naturalOrder())));
+    }
+
+    // 기준 시각이 없으면 그날이다. 기준보다 이르면 그 시각은 다음날이다.
+    private LocalDateTime roll(LocalDate date, LocalTime time, LocalDateTime previous) {
+        if (time == null) {
+            return null;
+        }
+        LocalDate day = previous == null ? date : previous.toLocalDate();
+        LocalDateTime at = day.atTime(time);
+        if (previous != null && at.isBefore(previous)) {
+            return at.plusDays(1);
+        }
+        return at;
+    }
+
+    private LocalDateTime mark(LocalDateTime cursor, LocalDateTime at) {
+        return at == null ? cursor : at;
+    }
+
+    private LocalDateTime earlier(LocalDateTime left, LocalDateTime right) {
+        if (left == null || right == null) {
+            return null;
+        }
+        return left.isBefore(right) ? left : right;
+    }
+
+    // 이동은 양끝 날씨를 보고, 체감 20° 미만이면 더 추운 곳, 이상이면 더 더운 곳을 그 시점 값으로 쓴다.
+    private void addTravel(List<OutdoorMoment> moments, Pupdate from, Pupdate to, LocalDateTime at,
+            WeatherMoment kind) {
+        if (at == null) {
+            return;
+        }
+        WeatherSnapshot left = read(from, at);
+        WeatherSnapshot right = read(to, at);
+        WeatherSnapshot picked = pick(left, right);
+        if (picked == null) {
+            return;
+        }
+        Long placeId = picked == right ? to.getPlaceId() : from.getPlaceId();
+        moments.add(toMoment(kind, placeId, picked));
+    }
+
+    // 도착이나 출발이 없으면 건너뛴다. 출발이 도착보다 이르면 도착 다음날로 이미 넘어가 있다.
+    private void addStay(List<OutdoorMoment> moments, Pupdate place, LocalDateTime arriveAt, LocalDateTime leaveAt) {
+        if (arriveAt == null || leaveAt == null) {
+            return;
+        }
+        addExtremes(moments, place, arriveAt, leaveAt, WeatherMoment.STAY_OUTDOOR);
+    }
+
+    // 시작·끝은 정시로 내려 그 사이 매시를 본다. 자정을 넘어도 한 시간씩 이어 간다.
+    // 그 가운데 가장 시원한 시각과 가장 더운 시각을 남긴다.
+    private void addExtremes(List<OutdoorMoment> moments, Pupdate place, LocalDateTime start, LocalDateTime end,
+            WeatherMoment kind) {
+        if (start == null || end == null) {
+            return;
+        }
+        LocalDateTime from = start.withMinute(0).withSecond(0).withNano(0);
+        LocalDateTime to = end.withMinute(0).withSecond(0).withNano(0);
+        WeatherSnapshot coolest = null;
+        WeatherSnapshot hottest = null;
+        for (LocalDateTime hour = from; !hour.isAfter(to); hour = hour.plusHours(1)) {
+            WeatherSnapshot snapshot = read(place, hour);
+            if (snapshot == null) {
+                continue;
+            }
+            if (coolest == null || snapshot.getFeelsLike() < coolest.getFeelsLike()) {
+                coolest = snapshot;
+            }
+            if (hottest == null || snapshot.getFeelsLike() > hottest.getFeelsLike()) {
+                hottest = snapshot;
+            }
+        }
+        if (coolest == null) {
+            return;
+        }
+        moments.add(toMoment(kind, place.getPlaceId(), coolest));
+        moments.add(toMoment(kind, place.getPlaceId(), hottest));
+    }
+
+    private WeatherSnapshot pick(WeatherSnapshot left, WeatherSnapshot right) {
+        if (left == null) {
+            return right;
+        }
+        if (right == null) {
+            return left;
+        }
+        boolean hasCold = left.getFeelsLike() < SPLIT_TEMP || right.getFeelsLike() < SPLIT_TEMP;
+        if (hasCold) {
+            return left.getFeelsLike() <= right.getFeelsLike() ? left : right;
+        }
+        return left.getFeelsLike() >= right.getFeelsLike() ? left : right;
+    }
+
+    private WeatherSnapshot read(Pupdate place, LocalDateTime forecastAt) {
+        if (place == null || place.getLatitude() == null || place.getLongitude() == null) {
+            return null;
+        }
+        int[] grid = GridConverter.toGrid(place.getLatitude().doubleValue(), place.getLongitude().doubleValue());
+        return weatherService.getSnapshot(
+                grid[0], grid[1], forecastAt, WeatherKind.FORECAST, LocalDateTime.now());
+    }
+
+    private OutdoorMoment toMoment(WeatherMoment kind, Long placeId, WeatherSnapshot snapshot) {
+        OutdoorMoment moment = new OutdoorMoment();
+        moment.setMoment(kind);
+        moment.setPlaceId(placeId);
+        moment.setFeelsLike(snapshot.getFeelsLike());
+        moment.setNx(snapshot.getNx());
+        moment.setNy(snapshot.getNy());
+        moment.setForecastAt(snapshot.getForecastAt());
+        return moment;
+    }
+
+    private void number(List<OutdoorMoment> moments) {
+        int seq = 1;
+        for (OutdoorMoment moment : moments) {
+            moment.setSeq(seq++);
+        }
+    }
 }
