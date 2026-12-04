@@ -35,6 +35,9 @@ public class SecurityConfig {
                 // [변경 전 — 2026-11-27] .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/maiLookLogin/insert").permitAll()
                 // [변경 후 — 2026-11-27] 로그인과 새 회원가입 주소를 인증 없이 허용한다.
                 .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/signup").permitAll()
+                // [변경 전 — 2026-12-04] 오늘 동선 조회도 아래 authenticated 규칙으로 JWT를 요구했다.
+                // [변경 후 — 2026-12-04] 요청에 따라 이 GET 경로만 userId로 인증 없이 확인하도록 허용한다.
+                .requestMatchers(HttpMethod.GET, "/api/places/route/today").permitAll()
                 .anyRequest().authenticated())
             .formLogin(form -> form.disable())
             .httpBasic(basic -> basic.disable())
