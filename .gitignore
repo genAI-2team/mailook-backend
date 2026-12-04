@@ -36,5 +36,9 @@ out/
 ### VS Code ###
 .vscode/
 
+# 2026-12-04 변경 전: 로컬 백엔드 비밀 설정 파일에 대한 제외 규칙이 없었다.
+# 2026-12-04 변경 후: 실제 R2 접속 정보가 들어가는 파일을 Git에서 제외한다.
+/backend-local.properties
+
 ### AGENTS ###
 .agents/**
