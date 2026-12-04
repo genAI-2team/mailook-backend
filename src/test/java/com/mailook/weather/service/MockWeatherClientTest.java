@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import com.mailook.weather.dto.WeatherReading;
 import com.mailook.weather.enums.WeatherKind;
 import org.junit.jupiter.api.Test;
@@ -20,13 +21,13 @@ class MockWeatherClientTest {
         LocalDateTime morning = LocalDateTime.of(2026, 1, 15, 8, 0);
         LocalDateTime afternoon = LocalDateTime.of(2026, 1, 15, 15, 0);
 
-        WeatherReading early = client.read(60, 127, morning, WeatherKind.FORECAST);
-        WeatherReading late = client.read(60, 127, afternoon, WeatherKind.FORECAST);
+        WeatherReading early = at(client, morning, morning, WeatherKind.FORECAST);
+        WeatherReading late = at(client, morning, afternoon, WeatherKind.FORECAST);
 
         assertTrue(early.getWindSpeed() >= 1.3);
         assertTrue(feelsLike.calc(early.getTemperature(), early.getWindSpeed(), early.getHumidity(), 1) < 0);
         assertTrue(early.getTemperature() < late.getTemperature());
-        assertEquals(early, client.read(60, 127, morning, WeatherKind.FORECAST));
+        assertEquals(early, at(client, morning, morning, WeatherKind.FORECAST));
     }
 
     // 여름 낮은 습하고, 체감이 30° 안팎이다
@@ -35,7 +36,7 @@ class MockWeatherClientTest {
         MockWeatherClient client = new MockWeatherClient("SUMMER");
         LocalDateTime afternoon = LocalDateTime.of(2026, 7, 15, 15, 0);
 
-        WeatherReading reading = client.read(60, 127, afternoon, WeatherKind.FORECAST);
+        WeatherReading reading = at(client, afternoon, afternoon, WeatherKind.FORECAST);
         double feels = feelsLike.calc(reading.getTemperature(), reading.getWindSpeed(), reading.getHumidity(), 7);
 
         assertTrue(reading.getHumidity() >= 70);
@@ -48,9 +49,19 @@ class MockWeatherClientTest {
         MockWeatherClient client = new MockWeatherClient("WINTER");
         LocalDateTime at = LocalDateTime.of(2026, 1, 15, 8, 0);
 
-        WeatherReading forecast = client.read(60, 127, at, WeatherKind.FORECAST);
-        WeatherReading observed = client.read(60, 127, at, WeatherKind.OBSERVED);
+        WeatherReading forecast = at(client, at, at, WeatherKind.FORECAST);
+        WeatherReading observed = at(client, at, at, WeatherKind.OBSERVED);
 
         assertTrue(Math.abs(observed.getTemperature() - forecast.getTemperature()) <= 2);
+    }
+
+    private WeatherReading at(MockWeatherClient client, LocalDateTime baseAt, LocalDateTime forecastAt, WeatherKind kind) {
+        List<WeatherReading> readings = client.readAll(60, 127, baseAt, kind);
+        for (WeatherReading reading : readings) {
+            if (forecastAt.equals(reading.getForecastAt())) {
+                return reading;
+            }
+        }
+        throw new AssertionError("발표에 시각이 없습니다. " + forecastAt);
     }
 }
