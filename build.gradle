@@ -42,6 +42,8 @@ dependencies {
 	testCompileOnly 'org.projectlombok:lombok'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 	testAnnotationProcessor 'org.projectlombok:lombok'
+	// Cloudflare R2 (S3 호환) 연동
+	implementation 'software.amazon.awssdk:s3:2.31.0'
 }
 
 dependencyManagement {
