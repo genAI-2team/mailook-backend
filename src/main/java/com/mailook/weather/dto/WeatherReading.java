@@ -1,5 +1,6 @@
 package com.mailook.weather.dto;
 
+import java.time.LocalDateTime;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -14,4 +15,5 @@ public class WeatherReading {
     private int humidity; // 상대습도(%)
     private String precipitationType; // 기상청 PTY. 0 없음
     private String sky; // 기상청 SKY. 1 맑음 / 3 구름많음 / 4 흐림
+    private LocalDateTime forecastAt;
 }
