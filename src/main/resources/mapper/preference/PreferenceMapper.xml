@@ -30,17 +30,9 @@
         UPDATE preferences
         SET cold_offset = #{coldOffset},
             heat_offset = #{heatOffset},
+            cold_offset_locked = #{coldOffsetLocked},
+            heat_offset_locked = #{heatOffsetLocked},
             feedback_count = #{feedbackCount},
-            updated_at = CURRENT_TIMESTAMP
-        WHERE user_id = #{userId}
-    </update>
-
-    <update id="updateSensitivities" parameterType="Preference">
-        UPDATE preferences
-        SET wind_sensitivity = #{windSensitivity},
-            humid_sensitivity = #{humidSensitivity},
-            sun_sensitivity = #{sunSensitivity},
-            summarized_at = #{summarizedAt},
             updated_at = CURRENT_TIMESTAMP
         WHERE user_id = #{userId}
     </update>
@@ -60,5 +52,16 @@
             updated_at = CURRENT_TIMESTAMP
         WHERE user_id = #{userId}
     </update>
+
+    <select id="isSummarizing" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1
+            FROM feedbacks f
+            JOIN preferences p ON p.user_id = f.user_id
+            WHERE f.user_id = #{userId}
+              AND f.created_at > COALESCE(p.summarized_at, TIMESTAMP '1970-01-01 00:00:00')
+              AND f.created_at > now() - (CAST(#{withinMinutes} AS INTEGER) * INTERVAL '1' MINUTE)
+        )
+    </select>
 
 </mapper>
