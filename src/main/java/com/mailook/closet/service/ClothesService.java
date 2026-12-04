@@ -35,9 +35,9 @@ public class ClothesService {
     private static final Logger log = LoggerFactory.getLogger(ClothesService.class);
     private static final String TEMP_PHOTO_URL = "/images/login-outfit.png";
     private static final String UUID_PATTERN = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+    // 2026-12-04 변경 후: 원본 파일명과 기존 UUID 폴더 경로를 모두 인식한다.
     private static final Pattern PHOTO_KEY_SUFFIX = Pattern.compile(
-            "photo-(?:[0-9]+|" + UUID_PATTERN + ")\\.(?:jpg|png|gif)"
-            + "|" + UUID_PATTERN + "/(?!\\.{1,2}$)[^/\\\\\\p{Cc}]+");
+            "(?:" + UUID_PATTERN + "/)?(?!\\.{1,2}$)[^/\\\\\\p{Cc}]+");
 
     private final ClothesDao clothesDao; // 옷과 사진 저장 경로를 조회하고 등록한다.
     private final StorageLocationDao storageDao; // 보관 위치가 사용자 소유인지 확인한다.
