@@ -15,4 +15,7 @@ public interface PreferenceHistoryDao {
 
     // 내 성향 화면의 변경 기록. 최신순.
     List<PreferenceHistory> selectByUser(@Param("userId") Long userId, @Param("limit") int limit, @Param("offset") int offset);
+
+    // 이 항목의 마지막 변경 시각. 직접 수정과 AI 변경을 가리지 않는다. 없으면 null.
+    java.time.LocalDateTime selectLatestChange(@Param("userId") Long userId, @Param("field") String field);
 }

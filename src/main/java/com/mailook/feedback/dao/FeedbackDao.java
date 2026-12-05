@@ -3,7 +3,6 @@ package com.mailook.feedback.dao;
 import java.time.LocalDateTime;
 import java.util.List;
 import com.mailook.feedback.entity.Feedback;
-import com.mailook.wear.entity.WearRecord;
 import com.mailook.feedback.enums.BodyPart;
 import com.mailook.feedback.enums.DayContext;
 import com.mailook.feedback.enums.WeatherFactor;
@@ -67,13 +66,4 @@ public interface FeedbackDao {
 
     // 착용 기록에 붙은 옷의 clo. 값이 없는 옷은 빼며, 목록이 비어 있으면 호출하지 않아도 된다.
     List<Double> selectClosByWearRecord(Long wearRecordId);
-
-    // 아우터와 액세서리를 뺀 옷의 clo. 실내 검사용 목록이다.
-    List<Double> selectInnerClosByWearRecord(Long wearRecordId);
-
-    // 그날 입은 내의 단계. 없으면 null.
-    WearRecord selectWearLevels(Long wearRecordId);
-
-    // 이 착용 기록에 연결된 옷.
-    List<Long> selectClothesIdsByWearRecord(Long wearRecordId);
 }

@@ -164,25 +164,4 @@
           AND c.clo IS NOT NULL
     </select>
 
-    <select id="selectInnerClosByWearRecord" resultType="java.lang.Double">
-        SELECT c.clo
-        FROM wear_record_items i
-        JOIN clothes c ON c.clothes_id = i.clothes_id
-        WHERE i.wear_record_id = #{wearRecordId}
-          AND c.clo IS NOT NULL
-          AND c.category NOT IN ('OUTER', 'ACCESSORY')
-    </select>
-
-    <select id="selectWearLevels" resultType="com.mailook.wear.entity.WearRecord">
-        SELECT inner_top_level, inner_bottom_level
-        FROM wear_records
-        WHERE wear_record_id = #{wearRecordId}
-    </select>
-
-    <select id="selectClothesIdsByWearRecord" resultType="long">
-        SELECT clothes_id
-        FROM wear_record_items
-        WHERE wear_record_id = #{wearRecordId}
-    </select>
-
 </mapper>
