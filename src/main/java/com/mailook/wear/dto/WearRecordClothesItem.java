@@ -1,10 +1,5 @@
 package com.mailook.wear.dto;
 
-import java.util.ArrayList;
-import java.util.List;
-
-import com.mailook.closet.enums.OccasionTag;
-
 import lombok.Getter;
 import lombok.Setter;
 
@@ -18,5 +13,4 @@ import lombok.Setter;
 public class WearRecordClothesItem {
     private Long clothesId;
     private String name;
-    private List<OccasionTag> tags = new ArrayList<>();
 }
