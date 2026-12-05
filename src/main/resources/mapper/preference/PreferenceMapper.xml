@@ -53,6 +53,13 @@
         WHERE user_id = #{userId}
     </update>
 
+    <update id="increaseFeedbackCount">
+        UPDATE preferences
+        SET feedback_count = feedback_count + 1,
+            updated_at = NOW()
+        WHERE user_id = #{userId}
+    </update>
+
     <select id="isSummarizing" resultType="boolean">
         SELECT EXISTS (
             SELECT 1

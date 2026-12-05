@@ -5,6 +5,7 @@ import com.mailook.feedback.dto.FeedbackCreateResponse;
 import com.mailook.feedback.entity.Feedback;
 import com.mailook.feedback.service.FeedbackService;
 import com.mailook.global.exception.BusinessException;
+import com.mailook.global.security.LoginUser;
 import com.mailook.global.exception.ErrorCode;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -33,7 +34,7 @@ public class FeedbackController {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, null);
         }
         Feedback feedback = new Feedback();
-        feedback.setUserId(loginUserId(jwt));
+        feedback.setUserId(LoginUser.userId(jwt));
         feedback.setWearRecordId(request.getWearRecordId());
         feedback.setPreference(request.getPreference());
         feedback.setSensation(request.getSensation());
@@ -51,7 +52,8 @@ public class FeedbackController {
             }
         }
         feedback.setMemo(memo);
-        return toResponse(feedbackService.create(feedback));
+        // 성향 요약은 다음 변경에서 저장이 커밋된 뒤에 시작한다.
+        return toResponse(feedbackService.save(feedback, request.getClothesTags()));
     }
 
     private FeedbackCreateResponse toResponse(Feedback saved) {
@@ -63,10 +65,4 @@ public class FeedbackController {
         return response;
     }
 
-    private Long loginUserId(Jwt jwt) {
-        if (jwt == null || !(jwt.getClaim("userId") instanceof Number userId)) {
-            throw new BusinessException(ErrorCode.UNAUTHORIZED, null);
-        }
-        return userId.longValue();
-    }
 }
