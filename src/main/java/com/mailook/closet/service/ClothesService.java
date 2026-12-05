@@ -324,27 +324,29 @@ public class ClothesService {
         // 파일의 첫 바이트를 읽어 실제 이미지 형식을 확인한다.
         String contentType;
         try (var input = new BufferedInputStream(image.getInputStream())) {
-            contentType = URLConnection.guessContentTypeFromStream(input);
-            // 표준 감지기가 놓치는 JPEG와, 감지하지 못하는 WEBP는 앞 바이트로 확인한다.
-            if (contentType == null) {
-                byte[] header = input.readNBytes(12);
-                if (header.length >= 3
-                        && (header[0] & 0xFF) == 0xFF
-                        && (header[1] & 0xFF) == 0xD8
-                        && (header[2] & 0xFF) == 0xFF) {
-                    contentType = "image/jpeg";
-                } else if (header.length >= 12
-                        && header[0] == 'R' && header[1] == 'I' && header[2] == 'F' && header[3] == 'F'
-                        && header[8] == 'W' && header[9] == 'E' && header[10] == 'B' && header[11] == 'P') {
-                    contentType = "image/webp";
-                }
+            // JPEG와 WEBP는 앞 바이트로 먼저 확인한다.
+            // 표준 감지기(guessContentTypeFromStream)는 일부 JPEG를 놓치고, "RIFF"로 시작하는 WEBP를 audio/x-wav로 판정한다.
+            input.mark(12);
+            byte[] header = input.readNBytes(12);
+            input.reset();
+            if (header.length >= 3
+                    && (header[0] & 0xFF) == 0xFF
+                    && (header[1] & 0xFF) == 0xD8
+                    && (header[2] & 0xFF) == 0xFF) {
+                contentType = "image/jpeg";
+            } else if (header.length >= 12
+                    && header[0] == 'R' && header[1] == 'I' && header[2] == 'F' && header[3] == 'F'
+                    && header[8] == 'W' && header[9] == 'E' && header[10] == 'B' && header[11] == 'P') {
+                contentType = "image/webp";
+            } else {
+                contentType = URLConnection.guessContentTypeFromStream(input);
             }
         } catch (IOException exception) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "옷 사진을 읽을 수 없습니다.", exception);
         }
         if (!"image/jpeg".equals(contentType) && !"image/png".equals(contentType)
                 && !"image/gif".equals(contentType) && !"image/webp".equals(contentType)) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "JPG, PNG, GIF, WEBP 사진을 첨부해 주세요.", null);
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "지원하지 않는 사진 형식이에요. JPG, PNG, GIF, WEBP 파일만 올릴 수 있어요.", null);
         }
         return contentType;
     }
