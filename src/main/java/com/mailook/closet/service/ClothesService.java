@@ -256,7 +256,8 @@ public class ClothesService {
 
     /** 같은 옷 여러 벌은 업로드한 사진 파일 하나를 공유한다. */
     @Transactional
-    public void createClothes(long userId, Clothes clothes, List<Long> pieceLocations, MultipartFile image) {
+    public void createClothes(long userId, Clothes clothes, List<Long> pieceLocations,
+            List<OccasionTag> tags, MultipartFile image) {
         clothes.setUserId(userId);
         if (pieceLocations == null) {
             validateStorageLocation(userId, clothes.getStorageLocationId());
@@ -269,10 +270,15 @@ public class ClothesService {
             }
         }
         clothes.setImageUrl(uploadPhoto(userId, image));
+        Long firstClothesId;
         if (pieceLocations == null) {
             clothesDao.insert(clothes);
+            firstClothesId = clothes.getClothesId();
         } else {
-            insertPieces(clothes, pieceLocations);
+            firstClothesId = insertPieces(clothes, pieceLocations);
+        }
+        if (tags != null && !tags.isEmpty()) {
+            replaceTags(userId, firstClothesId, tags);
         }
     }
 
