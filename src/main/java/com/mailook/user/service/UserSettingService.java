@@ -26,9 +26,12 @@ public class UserSettingService {
         return userSettingDao.selectByUserId(userId);
     }
 
-    // 기본 설정과 처음 성향 줄을 함께 만든다.
+    // 기본 설정과 처음 성향 줄을 함께 만든다. 이미 있으면 수정으로 보낸다.
     @Transactional
     public void insert(UserSetting userSetting) {
+        if (userSettingDao.selectByUserId(userSetting.getUserId()) != null) {
+            throw new BusinessException(ErrorCode.CONFLICT, "기본 설정이 이미 있어요. 수정으로 바꿔 주세요.", null);
+        }
         userSettingDao.insert(userSetting);
         preferenceService.create(userSetting.getUserId(), userSetting.getColdSensitivity(), userSetting.getHeatSensitivity());
     }
@@ -52,8 +55,10 @@ public class UserSettingService {
         }
     }
 
-    // 몸 상태 및 다시 물어본 날만 고친다.
+    // 몸 상태 및 다시 물어본 날만 고친다. 설정 줄이 없으면 찾지 못한 것으로 본다.
     public void updateUnwell(UserSetting userSetting) {
-        userSettingDao.updateUnwell(userSetting);
+        if (userSettingDao.updateUnwell(userSetting) == 0) {
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, null);
+        }
     }
 }

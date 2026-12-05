@@ -15,6 +15,6 @@ public interface UserSettingDao {
     // 보온 방식과 추위·더위 답을 수정한다.
     int update(UserSetting userSetting);
 
-    // 몸 상태와 다시 물어본 날을 수정한다.
-    void updateUnwell(UserSetting userSetting);
+    // 몸 상태와 다시 물어본 날을 수정한다. 바뀐 행 수를 돌려준다.
+    int updateUnwell(UserSetting userSetting);
 }
