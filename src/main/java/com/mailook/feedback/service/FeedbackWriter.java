@@ -1,9 +1,6 @@
 package com.mailook.feedback.service;
 
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
-import com.mailook.closet.service.ClothesService;
 import com.mailook.feedback.dao.FeedbackDao;
 import com.mailook.feedback.dto.FeedbackCreateRequest.ClothesTagChange;
 import com.mailook.feedback.entity.Feedback;
@@ -20,12 +17,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class FeedbackWriter {
 
     private final FeedbackDao feedbackDao;
-    private final ClothesService clothesService;
     private final PreferenceService preferenceService;
 
-    public FeedbackWriter(FeedbackDao feedbackDao, ClothesService clothesService, PreferenceService preferenceService) {
+    public FeedbackWriter(FeedbackDao feedbackDao, PreferenceService preferenceService) {
         this.feedbackDao = feedbackDao;
-        this.clothesService = clothesService;
         this.preferenceService = preferenceService;
     }
 
@@ -37,28 +32,15 @@ public class FeedbackWriter {
             throw new BusinessException(ErrorCode.FEEDBACK_ALREADY_EXISTS, e);
         }
         insertChildren(feedback);
-        replaceWornClothesTags(feedback.getUserId(), feedback.getWearRecordId(), clothesTags);
+        replaceWornClothesTags(clothesTags);
         preferenceService.increaseFeedbackCount(feedback.getUserId());
         return feedback;
     }
 
-    private void replaceWornClothesTags(long userId, long wearRecordId, List<ClothesTagChange> clothesTags) {
-        if (clothesTags == null) {
+    // TODO: 이 착용 기록의 옷인지는 착용 기록 쪽에서 확인한 뒤에 태그를 바꾼다.
+    private void replaceWornClothesTags(List<ClothesTagChange> clothesTags) {
+        if (clothesTags == null || clothesTags.isEmpty()) {
             return;
-        }
-        List<Long> wornClothesIdList = feedbackDao.selectClothesIdsByWearRecord(wearRecordId);
-        Set<Long> wornClothesIds = new HashSet<>(wornClothesIdList == null ? List.of() : wornClothesIdList);
-        for (ClothesTagChange change : clothesTags) {
-            if (change == null || change.getClothesId() == null) {
-                throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "입은 옷의 태그를 확인해 주세요.", null);
-            }
-            if (change.getTags() == null) {
-                continue;
-            }
-            if (!wornClothesIds.contains(change.getClothesId())) {
-                throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "이 착용 기록의 옷만 태그를 바꿀 수 있습니다.", null);
-            }
-            clothesService.replaceTags(userId, change.getClothesId(), change.getTags());
         }
     }
 

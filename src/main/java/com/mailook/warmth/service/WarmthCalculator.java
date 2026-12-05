@@ -18,7 +18,7 @@ public class WarmthCalculator {
     // W/m², 앉아 있기 약 1 met
     private static final double ACTIVITY_INDOOR = 60;
     // 반팔+반바지. 적정 clo의 하한
-    private static final double MIN_REQUIRED_CLO = 0.36;
+    public static final double MIN_REQUIRED_CLO = 0.36;
     // 적정 clo 식의 기준 상수
     private static final double BASE_TEMP = 31;
     // 1 clo = 0.155 m²K/W
