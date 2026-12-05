@@ -23,6 +23,9 @@ public interface PreferenceDao {
     // 피드백이 저장될 때 수를 1 늘린다. 성향 줄이 없으면 0을 돌려준다.
     int increaseFeedbackCount(Long userId);
 
+    // 요약이 고른 값, 잠금, 요약 시각을 저장한다.
+    int updateAfterSummary(Preference preference);
+
     // 최근 피드백이 summarized_at보다 늦고, 저장된 지 withinMinutes분 이내면 true.
     boolean isSummarizing(@Param("userId") Long userId, @Param("withinMinutes") int withinMinutes);
 }

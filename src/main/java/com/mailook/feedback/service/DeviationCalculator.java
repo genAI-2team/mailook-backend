@@ -26,14 +26,22 @@ public class DeviationCalculator {
     }
 
     // 이번 피드백의 보정. 적용 비율이 0.5 미만(체감 18° 초과 22° 미만)이면 넣지 않는다.
+    // 0.36 clo가 맞는 온도보다 더운 날은 옷으로 더 가볍게 할 수 없다. 추천도 그 위에서는 0.36에 고정이므로 피드백 계산도 그 온도로 자른다.
     public Double correction(double feelsLike, double outfitClo, PreferenceChoice preference) {
         double ratio = warmthCalculator.calcApplyRatio(feelsLike);
         if (ratio < EXCLUDE_RATIO) {
             return null;
         }
+        double measured = feelsLike;
+        if (feelsLike >= SPLIT_TEMP) {
+            double floor = warmthCalculator.calcComfortTemp(WarmthCalculator.MIN_REQUIRED_CLO, ACTIVITY_OUTDOOR);
+            if (measured > floor) {
+                measured = floor;
+            }
+        }
         double comfort = warmthCalculator.calcComfortTemp(outfitClo, ACTIVITY_OUTDOOR);
         double fit = comfort - (4 * score(preference));
-        return (feelsLike - fit) / ratio;
+        return (measured - fit) / ratio;
     }
 
     // 체감 20° 미만이면 추위, 이상이면 더위.
@@ -94,6 +102,37 @@ public class DeviationCalculator {
             return null;
         }
         return next;
+    }
+
+    // 최근 값이 3건 미만이면 null. 아니면 중앙값을 정수로 반올림한 값이다. 칸 제한은 후보를 만들 때 한다.
+    public Integer targetOffset(List<Double> recent) {
+        if (recent == null || recent.size() < 3) {
+            return null;
+        }
+        return (int) Math.round(median(recent));
+    }
+
+    // 보정이 양수인 건수. 더 따뜻하게 쪽이다.
+    public int warmerCount(List<Double> recent) {
+        return countSign(recent, 1);
+    }
+
+    // 보정이 음수인 건수. 더 가볍게 쪽이다.
+    public int lighterCount(List<Double> recent) {
+        return countSign(recent, -1);
+    }
+
+    private int countSign(List<Double> recent, int sign) {
+        if (recent == null) {
+            return 0;
+        }
+        int count = 0;
+        for (double value : recent) {
+            if ((int) Math.signum(value) == sign) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private double median(List<Double> values) {
