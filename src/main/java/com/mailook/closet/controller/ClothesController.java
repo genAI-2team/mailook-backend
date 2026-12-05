@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -32,7 +31,6 @@ import com.mailook.closet.dto.ClothesPieceCreateRequest;
 import com.mailook.closet.dto.ClothesDetailResponse;
 import com.mailook.closet.dto.ClothesListItem;
 import com.mailook.closet.dto.ClothesListResponse;
-import com.mailook.closet.dto.ClothesPhotoResponse;
 import com.mailook.closet.dto.ClothesUpdateRequest;
 import com.mailook.closet.dto.StorageUpdateRequest;
 import com.mailook.closet.entity.Clothes;
@@ -90,6 +88,7 @@ public class ClothesController {
         }
         List<ClothesListItem> items = new ArrayList<>(clothes.size());
         for (Clothes item : clothes) {
+            // 목록 imageUrl은 저장된 WebP의 공개 주소다. 썸네일 파일은 따로 두지 않는다.
             String imageUrl = clothesService.displayPhotoUrl(item);
             items.add(new ClothesListItem(
                     item.getClothesId(),
@@ -136,18 +135,6 @@ public class ClothesController {
         clothes.setUserEdited(request.isUserEdited());
         clothesService.createClothes(userId, clothes, pieceLocations(request.getPieces()), image);
         return ResponseEntity.status(HttpStatus.CREATED).build();
-    }
-
-    @GetMapping("/{clothesId}/photo")
-    public ResponseEntity<byte[]> getClothesPhoto(
-            @PathVariable("clothesId") long clothesId,
-            @RequestParam(name = "thumbnail", defaultValue = "false") boolean thumbnail,
-            @AuthenticationPrincipal Jwt jwt) {
-        ClothesPhotoResponse photo = clothesService.getPhoto(LoginUser.userId(jwt), clothesId, thumbnail);
-        return ResponseEntity.ok()
-                .cacheControl(CacheControl.noStore())
-                .contentType(photo.getContentType())
-                .body(photo.getBytes());
     }
 
     // 옷 수정. data는 항상 보내고, 사진을 바꿀 때만 image를 붙인다.
@@ -276,6 +263,7 @@ public class ClothesController {
                 location == null ? null : location.getStorageLocationId(),
                 location == null ? null : location.getName(),
                 clothes.getStorageStatus(),
+                // 상세 imageUrl도 같은 공개 주소다.
                 clothesService.displayPhotoUrl(clothes),
                 clothes.isUserEdited(),
                 tags);

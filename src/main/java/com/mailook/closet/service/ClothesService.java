@@ -21,7 +21,6 @@ import com.mailook.ai.classify.ClothesClassifier;
 import com.mailook.closet.dao.ClothesDao;
 import com.mailook.closet.dao.StorageLocationDao;
 import com.mailook.closet.dto.ClothesClassification;
-import com.mailook.closet.dto.ClothesPhotoResponse;
 import com.mailook.closet.entity.Clothes;
 import com.mailook.closet.enums.ClothesCategory;
 import com.mailook.closet.enums.OccasionTag;
@@ -74,14 +73,14 @@ public class ClothesService {
         return clothesDao.countByUserId(userId, category, storageStatus);
     }
 
-    /** 2026-12-04 변경 후: 저장된 R2 객체 키를 인증이 필요한 사진 API 주소로 바꾼다. */
+    /** 저장된 객체 키를 공개 주소로 바꾼다. 목록·상세의 imageUrl이 이 주소를 쓴다. 사진이 없으면 null이다. */
     public String displayPhotoUrl(Clothes clothes) {
         String key = clothes.getImageUrl();
         if (key == null || key.isBlank()) {
             return null;
         }
         return isOwnedPhotoKey(clothes.getUserId(), key)
-                ? "/api/clothes/" + clothes.getClothesId() + "/photo"
+                ? r2StorageService.publicUrl(key)
                 : TEMP_PHOTO_URL;
     }
 
@@ -128,10 +127,15 @@ public class ClothesService {
                 throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, null);
             }
         }
+        // 수정에서 새 사진을 보낸 경우에만 교체한다. 커밋된 뒤에 묶음이 쓰던 기존 객체를 지운다.
         if (image != null) {
+            String previousKey = findOwned(userId, clothesId).getImageUrl();
             String key = uploadPhoto(userId, image);
             if (clothesDao.updatePhoto(userId, clothesId, key) == 0) {
                 throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, null);
+            }
+            if (!key.equals(previousKey)) {
+                deletePhotoAfterCommit(userId, previousKey);
             }
             if (photoClassification != null) {
                 saveClassification(userId, clothesId, key, photoClassification);
@@ -250,24 +254,6 @@ public class ClothesService {
         return clothesDao.updateClassification(clothes);
     }
 
-    /** 소유권을 확인한 후 옷 사진을 읽어 반환한다. */
-    public ClothesPhotoResponse getPhoto(long userId, long clothesId, boolean thumbnail) {
-        String key = findOwned(userId, clothesId).getImageUrl();
-        if (!isOwnedPhotoKey(userId, key)) {
-            throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, "옷 사진을 찾을 수 없습니다.", null);
-        }
-        ClothesPhotoResponse photo = r2StorageService.read(key);
-        if (!thumbnail) {
-            return photo;
-        }
-        try {
-            return new ClothesPhotoResponse(MediaType.IMAGE_JPEG,
-                    imageCompressionUtil.createThumbnail(photo.getBytes()));
-        } catch (IOException exception) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "옷 사진을 읽을 수 없습니다.", exception);
-        }
-    }
-
     /** 같은 옷 여러 벌은 업로드한 사진 파일 하나를 공유한다. */
     @Transactional
     public void createClothes(long userId, Clothes clothes, List<Long> pieceLocations, MultipartFile image) {
@@ -290,10 +276,22 @@ public class ClothesService {
         }
     }
 
-    /** 2026-12-04 변경 후: 등록·교체 사진을 R2에 올리고, DB 롤백 시 새 객체를 정리한다. */
+    /**
+     * 등록·교체 사진을 저장한다.
+     * JPG, PNG, GIF, WEBP를 받는다. GIF처럼 움직이는 사진은 첫 장면만 읽고 애니메이션은 남기지 않는다.
+     * 받은 사진은 WebP로 압축한 뒤 clothes/{사용자}/{UUID}.webp 로 올린다.
+     * DB에는 객체 키만 두고, 목록과 상세의 imageUrl은 이 키의 공개 주소다.
+     * DB 저장이 롤백되면 방금 올린 객체를 지운다.
+     */
     private String uploadPhoto(long userId, MultipartFile image) {
-        // 사진 형식을 확인한 뒤 R2에 올린다. key는 R2에서 이 사진을 찾을 때 쓰는 저장 경로다.
-        String key = r2StorageService.upload(userId, image, validatePhoto(image));
+        validatePhoto(image);
+        byte[] webp;
+        try {
+            webp = imageCompressionUtil.compressToWebp(image);
+        } catch (IOException exception) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "옷 사진을 저장할 수 없습니다.", exception);
+        }
+        String key = r2StorageService.upload(userId, webp);
         // DB 저장 작업이 진행 중이면, 그 작업이 끝난 뒤 실행할 정리 코드를 등록한다.
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -301,12 +299,7 @@ public class ClothesService {
                 public void afterCompletion(int status) {
                     // DB 변경이 취소(롤백)되어도 R2에 올린 사진은 남으므로 직접 지운다.
                     if (status == STATUS_ROLLED_BACK) {
-                        try {
-                            r2StorageService.delete(key);
-                        } catch (RuntimeException exception) {
-                            // 삭제 오류는 서버 로그에 남겨 나중에 어떤 사진인지 확인할 수 있게 한다.
-                            log.warn("Failed to clean up R2 photo {} after rollback", key, exception);
-                        }
+                        deletePhotoQuietly(key);
                     }
                 }
             });
@@ -315,7 +308,7 @@ public class ClothesService {
         return key;
     }
 
-    /** 파일의 앞부분을 확인해 허용된 이미지의 MIME 타입을 반환한다. */
+    /** 파일 앞부분으로 JPG, PNG, GIF, WEBP인지 확인한다. GIF도 받지만 저장할 때는 첫 장면만 쓴다. */
     private String validatePhoto(MultipartFile image) {
         // 업로드한 사진이 비어 있는지 먼저 확인한다.
         if (image == null || image.isEmpty()) {
@@ -326,16 +319,26 @@ public class ClothesService {
         String contentType;
         try (var input = new BufferedInputStream(image.getInputStream())) {
             contentType = URLConnection.guessContentTypeFromStream(input);
-            // 일부 JPEG는 표준 감지기가 인식하지 못하므로 JPEG 시작 바이트도 확인한다.
-            if (contentType == null && input.read() == 0xFF && input.read() == 0xD8 && input.read() == 0xFF) {
-                contentType = "image/jpeg";
+            // 표준 감지기가 놓치는 JPEG와, 감지하지 못하는 WEBP는 앞 바이트로 확인한다.
+            if (contentType == null) {
+                byte[] header = input.readNBytes(12);
+                if (header.length >= 3
+                        && (header[0] & 0xFF) == 0xFF
+                        && (header[1] & 0xFF) == 0xD8
+                        && (header[2] & 0xFF) == 0xFF) {
+                    contentType = "image/jpeg";
+                } else if (header.length >= 12
+                        && header[0] == 'R' && header[1] == 'I' && header[2] == 'F' && header[3] == 'F'
+                        && header[8] == 'W' && header[9] == 'E' && header[10] == 'B' && header[11] == 'P') {
+                    contentType = "image/webp";
+                }
             }
         } catch (IOException exception) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "옷 사진을 읽을 수 없습니다.", exception);
         }
         if (!"image/jpeg".equals(contentType) && !"image/png".equals(contentType)
-                && !"image/gif".equals(contentType)) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "JPG, PNG, GIF 사진을 첨부해 주세요.", null);
+                && !"image/gif".equals(contentType) && !"image/webp".equals(contentType)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "JPG, PNG, GIF, WEBP 사진을 첨부해 주세요.", null);
         }
         return contentType;
     }
@@ -378,11 +381,40 @@ public class ClothesService {
         }
     }
 
-    /** 같은 옷 묶음의 옷을 논리 삭제한다. */
+    /** 같은 옷 묶음을 논리 삭제하고, 커밋된 뒤에 묶음이 쓰던 클라우드 사진을 지운다. */
     @Transactional
     public void deleteClothes(long userId, long clothesId) {
+        String key = findOwned(userId, clothesId).getImageUrl();
         if (clothesDao.delete(userId, clothesId) == 0) {
             throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, null);
+        }
+        deletePhotoAfterCommit(userId, key);
+    }
+
+    // 같은 묶음이 이 키를 더 쓰지 않게 된 뒤에만 지운다. 롤백되면 기존 사진을 남긴다.
+    private void deletePhotoAfterCommit(long userId, String key) {
+        if (!isOwnedPhotoKey(userId, key)) {
+            return;
+        }
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            deletePhotoQuietly(key);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_COMMITTED) {
+                    deletePhotoQuietly(key);
+                }
+            }
+        });
+    }
+
+    private void deletePhotoQuietly(String key) {
+        try {
+            r2StorageService.delete(key);
+        } catch (RuntimeException exception) {
+            log.warn("Failed to delete R2 photo {}", key, exception);
         }
     }
 }
