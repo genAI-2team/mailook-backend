@@ -11,10 +11,11 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.fasterxml.jackson.databind.node.NullNode;
+import com.mailook.global.exception.ErrorCode;
 import com.mailook.global.security.LoginUser;
 import com.mailook.wear.service.WearRecordService;
 import com.mailook.wear.dto.WearRecordResponse;
+import com.mailook.wear.dto.WearRecordQueryResponse;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -29,7 +30,7 @@ public class WearRecordController {
 
     // 기간은 서비스에서 결정하며, 로그인한 사용자의 기록만 조회한다.
     @GetMapping
-    public ResponseEntity<Object> getWearRecords(@AuthenticationPrincipal Jwt jwt) {
+    public ResponseEntity<WearRecordQueryResponse> getWearRecords(@AuthenticationPrincipal Jwt jwt) {
         long userId = LoginUser.userId(jwt);
         List<WearRecordResponse> records;
 
@@ -38,19 +39,21 @@ public class WearRecordController {
         } catch (DataAccessException exception) {
             log.error("착용 기록 조회 실패 userId={}", userId, exception);
 
-            // 착용 기록 조회에 실패하면 null을 반환한다. (front에서 '기록 조회에 실패했습니다.'라고 띄울 목적)
+            // 착용 기록 조회에 실패하면 data에 null을 반환한다. (front에서 '기록 조회에 실패했습니다.'라고 띄울 목적)
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(NullNode.getInstance());
+                    .body(new WearRecordQueryResponse(false, null,
+                            new WearRecordQueryResponse.Error(
+                                    ErrorCode.INTERNAL_SERVER_ERROR.name(), "기록 조회에 실패했습니다.")));
         }
 
-        // 착용 기록이 없으면(조회 가능 목록이 0이면) 0을 반환한다.
+        // 착용 기록이 없으면(조회 가능 목록이 0이면) data에 0을 반환한다.
         // front에서 '조회할 수 있는 기록이 없어요.'라고 띄울 때
         if (records.isEmpty()) {
-            return ResponseEntity.ok(0);
+            return ResponseEntity.ok(new WearRecordQueryResponse(true, 0, null));
         }
 
-        // 착용 기록이 1 이상이면서 조회에도 성공했을 때, DTO 목록을 그대로 반환한다.
-        return ResponseEntity.ok(records);
+        // 착용 기록이 1 이상이면서 조회에도 성공했을 때, data에 DTO 목록을 반환한다.
+        return ResponseEntity.ok(new WearRecordQueryResponse(true, records, null));
     }
 
 }
