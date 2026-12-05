@@ -140,8 +140,10 @@ public class ClothesController {
 
     @GetMapping("/{clothesId}/photo")
     public ResponseEntity<byte[]> getClothesPhoto(
-            @PathVariable("clothesId") long clothesId, @AuthenticationPrincipal Jwt jwt) {
-        ClothesPhotoResponse photo = clothesService.getPhoto(LoginUser.userId(jwt), clothesId);
+            @PathVariable("clothesId") long clothesId,
+            @RequestParam(name = "thumbnail", defaultValue = "false") boolean thumbnail,
+            @AuthenticationPrincipal Jwt jwt) {
+        ClothesPhotoResponse photo = clothesService.getPhoto(LoginUser.userId(jwt), clothesId, thumbnail);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .contentType(photo.getContentType())
