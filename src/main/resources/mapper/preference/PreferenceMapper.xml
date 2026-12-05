@@ -60,6 +60,23 @@
         WHERE user_id = #{userId}
     </update>
 
+    <update id="updateAfterSummary" parameterType="Preference">
+        UPDATE preferences
+        SET cold_offset = #{coldOffset},
+            heat_offset = #{heatOffset},
+            wind_sensitivity = #{windSensitivity},
+            humid_sensitivity = #{humidSensitivity},
+            sun_sensitivity = #{sunSensitivity},
+            cold_offset_locked = #{coldOffsetLocked},
+            heat_offset_locked = #{heatOffsetLocked},
+            wind_locked = #{windLocked},
+            humid_locked = #{humidLocked},
+            sun_locked = #{sunLocked},
+            summarized_at = #{summarizedAt},
+            updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId}
+    </update>
+
     <select id="isSummarizing" resultType="boolean">
         SELECT EXISTS (
             SELECT 1

@@ -18,4 +18,14 @@
         OFFSET #{offset}
     </select>
 
+    <!-- 화면 이력과 달리 값이 그대로인 기준 갱신도 집계 시작점으로 쓴다. -->
+    <select id="selectLatestChange" resultType="java.time.LocalDateTime">
+        SELECT created_at
+        FROM preference_histories
+        WHERE user_id = #{userId}
+          AND field = #{field}
+        ORDER BY created_at DESC
+        LIMIT 1
+    </select>
+
 </mapper>
