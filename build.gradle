@@ -46,6 +46,8 @@ dependencies {
 	implementation 'software.amazon.awssdk:s3:2.31.0'
 	//Thumbnailator라는 이미지 처리 라이브러리를 사용
 	implementation 'net.coobird:thumbnailator:0.4.20'
+	// WebP 읽기·쓰기. JDK ImageIO에는 WebP가 없다.
+	implementation 'com.github.usefulness:webp-imageio:0.11.0'
 }
 
 dependencyManagement {
