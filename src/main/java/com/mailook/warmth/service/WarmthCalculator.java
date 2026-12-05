@@ -63,6 +63,31 @@ public class WarmthCalculator {
         return new WarmthResult(roundClo(outfitClo), marked, indoorOk, largeTempRange);
     }
 
+    // 하루의 기준 시점. 추천이 저장해 둔 deciding과 같은 규칙이다.
+    // 체감 20° 미만인 시점이 있으면 적정 clo가 가장 높은 시점, 모두 20° 이상이면 가장 더운 시점.
+    public OutdoorMoment decidingMoment(List<OutdoorMoment> moments, double coldOffset, double heatOffset) {
+        if (moments == null || moments.isEmpty()) {
+            throw new IllegalArgumentException("밖에 있는 시간이 없습니다.");
+        }
+        List<MomentWarmth> warmths = new ArrayList<>();
+        for (OutdoorMoment moment : moments) {
+            warmths.add(calcMomentWarmth(moment, 0, coldOffset, heatOffset, false));
+        }
+        int decidingSeq = -1;
+        for (MomentWarmth item : markDecidingMoment(warmths, moments)) {
+            if (item.isDeciding()) {
+                decidingSeq = item.getSeq();
+                break;
+            }
+        }
+        for (OutdoorMoment moment : moments) {
+            if (moment.getSeq() == decidingSeq) {
+                return moment;
+            }
+        }
+        return moments.getFirst();
+    }
+
     // 결과에 담는 조합 clo만 소수 둘째 자리
     private double roundClo(double clo) {
         return Math.round(clo * 100.0) / 100.0;

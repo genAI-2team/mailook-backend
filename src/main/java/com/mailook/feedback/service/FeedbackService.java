@@ -1,35 +1,58 @@
 package com.mailook.feedback.service;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import com.mailook.feedback.dao.FeedbackDao;
+import com.mailook.feedback.dto.FeedbackCreateRequest.ClothesTagChange;
 import com.mailook.feedback.entity.Feedback;
+import com.mailook.global.enums.WeatherMoment;
 import com.mailook.global.exception.BusinessException;
 import com.mailook.global.exception.ErrorCode;
+import com.mailook.preference.entity.Preference;
+import com.mailook.place.entity.Pupdate;
+import com.mailook.place.service.RouteService;
+import com.mailook.preference.service.PreferenceService;
 import com.mailook.recommend.entity.Recommendation;
 import com.mailook.recommend.entity.RecommendationWeather;
+import com.mailook.warmth.service.WarmthCalculator;
+import com.mailook.weather.dto.OutdoorMoment;
 import com.mailook.weather.entity.WeatherSnapshot;
 import com.mailook.weather.enums.WeatherKind;
+import com.mailook.weather.service.OutdoorMomentService;
 import com.mailook.weather.service.WeatherService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-// 피드백 저장. 관측 날씨까지 기록한다.
-// 성향의 추위·더위 숫자는 바꾸지 않는다. 그 반영은 성향 정리에서 한다.
+// 피드백 저장의 흐름을 맡는다. 검사, 기준 시점(추천이 있으면 추천의 기준 시점, 없으면 그날 바깥 시점에서 계산), 관측 날씨(실패하면 예보)를 준비한 뒤 저장은 FeedbackWriter에 맡긴다.
 @Service
+@Slf4j
 public class FeedbackService {
 
     private final FeedbackDao feedbackDao;
     private final WeatherService weatherService;
+    private final OutdoorMomentService outdoorMomentService;
+    private final RouteService routeService;
+    private final WarmthCalculator warmthCalculator;
+    private final PreferenceService preferenceService;
+    private final FeedbackWriter feedbackWriter;
 
-    public FeedbackService(FeedbackDao feedbackDao, WeatherService weatherService) {
+    public FeedbackService(FeedbackDao feedbackDao, WeatherService weatherService,
+            OutdoorMomentService outdoorMomentService, RouteService routeService,
+            WarmthCalculator warmthCalculator, PreferenceService preferenceService,
+            FeedbackWriter feedbackWriter) {
         this.feedbackDao = feedbackDao;
         this.weatherService = weatherService;
+        this.outdoorMomentService = outdoorMomentService;
+        this.routeService = routeService;
+        this.warmthCalculator = warmthCalculator;
+        this.preferenceService = preferenceService;
+        this.feedbackWriter = feedbackWriter;
     }
 
     // 착용 기록 하나에 피드백 하나를 남긴다. 이미 있으면 다시 저장하지 않는다.
-    @Transactional
-    public Feedback create(Feedback feedback) {
+    // 관측 날씨 조회는 저장 트랜잭션 밖에서 한다. 실패하면 예보 스냅샷으로 저장한다.
+    public Feedback save(Feedback feedback, List<ClothesTagChange> clothesTags) {
         if (!feedbackDao.existsOwnedWearRecord(feedback.getUserId(), feedback.getWearRecordId())) {
             throw new BusinessException(ErrorCode.WEAR_RECORD_NOT_FOUND, null);
         }
@@ -38,51 +61,93 @@ public class FeedbackService {
         }
         Recommendation recommendation = feedbackDao.selectRecommendationByWear(
                 feedback.getUserId(), feedback.getWearRecordId());
-        // 몸 상태가 안 좋은 날은 피드백을 저장하지 않는다.
+        // 몸 상태가 안 좋은 날은 추천이 있는 경우에만 저장하지 않는다.
         if (recommendation != null && recommendation.isUnwell()) {
             return null;
         }
-        RecommendationWeather deciding = recommendation == null
-                ? null
-                : feedbackDao.selectDecidingWeather(recommendation.getRecommendationId());
-        WeatherSnapshot forecast = deciding == null || deciding.getWeatherSnapshotId() == null
-                ? null
-                : feedbackDao.selectForecastSnapshot(deciding.getWeatherSnapshotId());
-        // 추천이 없으면 기준 시점의 장소와 예보가 없어서 저장하지 않는다.
-        if (deciding == null || deciding.getMoment() == null || deciding.getPlaceId() == null
-                || forecast == null || forecast.getForecastAt() == null) {
-            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
-                    "착용 기록의 기준 시점을 찾지 못했습니다.", null);
-        }
-        // 입은 옷의 clo가 없으면 무엇을 입었는지 몰라 저장하지 않는다.
         List<Double> clos = feedbackDao.selectClosByWearRecord(feedback.getWearRecordId());
         if (clos == null || clos.isEmpty()) {
             throw new BusinessException(ErrorCode.FEEDBACK_CLO_MISSING, null);
         }
 
-        WeatherSnapshot observed = weatherService.getSnapshot(
-                forecast.getNx(), forecast.getNy(), forecast.getForecastAt(), WeatherKind.OBSERVED, LocalDateTime.now());
+        Baseline baseline = recommendation == null
+                ? directBaseline(feedback)
+                : recommendationBaseline(recommendation);
+        if (baseline == null) {
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
+                    "착용 기록의 기준 시점을 찾지 못했습니다.", null);
+        }
 
-        feedback.setMoment(deciding.getMoment());
-        feedback.setPlaceId(deciding.getPlaceId());
-        feedback.setWeatherSnapshotId(observed.getWeatherSnapshotId());
-        feedbackDao.insertFeedback(feedback);
-        insertChildren(feedback);
-        return feedback;
+        feedback.setMoment(baseline.moment);
+        feedback.setPlaceId(baseline.placeId);
+        feedback.setWeatherSnapshotId(observedOrForecast(feedback, baseline.forecast));
+        return feedbackWriter.save(feedback, clothesTags);
     }
 
-    private void insertChildren(Feedback feedback) {
-        if (feedback.getBodyParts() != null && !feedback.getBodyParts().isEmpty()) {
-            feedbackDao.insertBodyParts(feedback.getFeedbackId(), feedback.getBodyParts());
+    private Baseline recommendationBaseline(Recommendation recommendation) {
+        RecommendationWeather deciding = feedbackDao.selectDecidingWeather(recommendation.getRecommendationId());
+        WeatherSnapshot forecast = deciding == null || deciding.getWeatherSnapshotId() == null
+                ? null
+                : feedbackDao.selectForecastSnapshot(deciding.getWeatherSnapshotId());
+        if (deciding == null || deciding.getMoment() == null || deciding.getPlaceId() == null
+                || forecast == null || forecast.getForecastAt() == null || forecast.getWeatherSnapshotId() == null) {
+            return null;
         }
-        if (feedback.getWeatherFactors() != null && !feedback.getWeatherFactors().isEmpty()) {
-            feedbackDao.insertWeatherFactors(feedback.getFeedbackId(), feedback.getWeatherFactors());
-        }
-        if (feedback.getDayContexts() != null && !feedback.getDayContexts().isEmpty()) {
-            feedbackDao.insertDayContexts(feedback.getFeedbackId(), feedback.getDayContexts());
-        }
+        return new Baseline(deciding.getMoment(), deciding.getPlaceId(), forecast);
     }
 
-    // TODO 성향 정리를 붙일 때 PreferenceService와 최근 5개 보정을 다시 넣는다.
-    // 피드백, 관측 스냅샷, 추천은 엔티티로 다시 읽는다. 기준 시각 이전은 세지 않는다.
+    // 추천이 없는 날. 그날 바깥 시점을 만들고, 추천과 같은 규칙으로 기준 시점 하나를 고른다.
+    private Baseline directBaseline(Feedback feedback) {
+        LocalDate wornDate = feedbackDao.selectWornDate(feedback.getUserId(), feedback.getWearRecordId());
+        if (wornDate == null) {
+            return null;
+        }
+        List<Pupdate> route = routeService.getTodayRoute(feedback.getUserId(), wornDate);
+        List<OutdoorMoment> moments = outdoorMomentService.build(feedback.getUserId(), wornDate, route);
+        if (moments == null || moments.isEmpty()) {
+            return null;
+        }
+        Preference preference = preferenceService.getPreference(feedback.getUserId());
+        OutdoorMoment picked = warmthCalculator.decidingMoment(
+                moments, preference.getColdOffset(), preference.getHeatOffset());
+        if (picked.getMoment() == null || picked.getPlaceId() == null
+                || picked.getNx() == null || picked.getNy() == null || picked.getForecastAt() == null) {
+            return null;
+        }
+        WeatherSnapshot forecast = weatherService.getSnapshot(
+                picked.getNx(), picked.getNy(), picked.getForecastAt(), WeatherKind.FORECAST, LocalDateTime.now());
+        if (forecast == null || forecast.getWeatherSnapshotId() == null || forecast.getForecastAt() == null) {
+            return null;
+        }
+        return new Baseline(picked.getMoment(), picked.getPlaceId(), forecast);
+    }
+
+    private Long observedOrForecast(Feedback feedback, WeatherSnapshot forecast) {
+        try {
+            WeatherSnapshot observed = weatherService.getSnapshot(
+                    forecast.getNx(), forecast.getNy(), forecast.getForecastAt(),
+                    WeatherKind.OBSERVED, LocalDateTime.now());
+            if (observed != null && observed.getWeatherSnapshotId() != null) {
+                return observed.getWeatherSnapshotId();
+            }
+            log.warn("관측 날씨 조회 실패, 예보로 저장 userId={} wearRecordId={} error={}",
+                    feedback.getUserId(), feedback.getWearRecordId(), "null");
+        } catch (RuntimeException exception) {
+            log.warn("관측 날씨 조회 실패, 예보로 저장 userId={} wearRecordId={} error={}",
+                    feedback.getUserId(), feedback.getWearRecordId(), exception.getClass().getSimpleName(), exception);
+        }
+        return forecast.getWeatherSnapshotId();
+    }
+
+    private static final class Baseline {
+        private final WeatherMoment moment;
+        private final Long placeId;
+        private final WeatherSnapshot forecast;
+
+        private Baseline(WeatherMoment moment, Long placeId, WeatherSnapshot forecast) {
+            this.moment = moment;
+            this.placeId = placeId;
+            this.forecast = forecast;
+        }
+    }
 }

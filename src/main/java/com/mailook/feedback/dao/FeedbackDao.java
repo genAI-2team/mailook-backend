@@ -3,6 +3,7 @@ package com.mailook.feedback.dao;
 import java.time.LocalDateTime;
 import java.util.List;
 import com.mailook.feedback.entity.Feedback;
+import com.mailook.wear.entity.WearRecord;
 import com.mailook.feedback.enums.BodyPart;
 import com.mailook.feedback.enums.DayContext;
 import com.mailook.feedback.enums.WeatherFactor;
@@ -45,11 +46,15 @@ public interface FeedbackDao {
     // 성향 정리를 위한 최근 피드백. 최신순으로 limit건을 처리. 부위·요인·상황 테이블까지 채워 돌려줘야 한다.
     List<Feedback> selectRecentByUser(@Param("userId") Long userId, @Param("limit") int limit);
 
-    // 마지막 성향 정리 시각 이후의 피드백. since가 null이면 그 사용자 피드백의 전체로 판단한다.
-    List<Feedback> selectByUserSince(@Param("userId") Long userId, @Param("since") LocalDateTime since);
+    // 이 사용자의 피드백. since보다 나중이고, 최신순으로 limit건.
+    List<Feedback> selectByUserSince(@Param("userId") Long userId, @Param("since") LocalDateTime since,
+                                     @Param("limit") int limit);
 
     // 이 사용자의 착용 기록인지.
     boolean existsOwnedWearRecord(@Param("userId") Long userId, @Param("wearRecordId") Long wearRecordId);
+
+    // 직접 기록한 날의 착용일. 없으면 null.
+    java.time.LocalDate selectWornDate(@Param("userId") Long userId, @Param("wearRecordId") Long wearRecordId);
 
     // 착용 기록에 연결된 추천. 직접 고른 기록이면 null.
     Recommendation selectRecommendationByWear(@Param("userId") Long userId, @Param("wearRecordId") Long wearRecordId);
@@ -62,4 +67,13 @@ public interface FeedbackDao {
 
     // 착용 기록에 붙은 옷의 clo. 값이 없는 옷은 빼며, 목록이 비어 있으면 호출하지 않아도 된다.
     List<Double> selectClosByWearRecord(Long wearRecordId);
+
+    // 아우터와 액세서리를 뺀 옷의 clo. 실내 검사용 목록이다.
+    List<Double> selectInnerClosByWearRecord(Long wearRecordId);
+
+    // 그날 입은 내의 단계. 없으면 null.
+    WearRecord selectWearLevels(Long wearRecordId);
+
+    // 이 착용 기록에 연결된 옷.
+    List<Long> selectClothesIdsByWearRecord(Long wearRecordId);
 }
