@@ -251,12 +251,21 @@ public class ClothesService {
     }
 
     /** 소유권을 확인한 후 옷 사진을 읽어 반환한다. */
-    public ClothesPhotoResponse getPhoto(long userId, long clothesId) {
+    public ClothesPhotoResponse getPhoto(long userId, long clothesId, boolean thumbnail) {
         String key = findOwned(userId, clothesId).getImageUrl();
         if (!isOwnedPhotoKey(userId, key)) {
             throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, "옷 사진을 찾을 수 없습니다.", null);
         }
-        return r2StorageService.read(key);
+        ClothesPhotoResponse photo = r2StorageService.read(key);
+        if (!thumbnail) {
+            return photo;
+        }
+        try {
+            return new ClothesPhotoResponse(MediaType.IMAGE_JPEG,
+                    imageCompressionUtil.createThumbnail(photo.getBytes()));
+        } catch (IOException exception) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "옷 사진을 읽을 수 없습니다.", exception);
+        }
     }
 
     /** 같은 옷 여러 벌은 업로드한 사진 파일 하나를 공유한다. */

@@ -1,6 +1,7 @@
 package com.mailook.util;
 
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 
@@ -19,6 +20,23 @@ public class ImageCompressionUtil {
 
     // 최대 이미지 해상도
     private static final int MAX_DIMENSION = 1024;
+    private static final int THUMBNAIL_MAX_DIMENSION = 480;
+
+    public byte[] createThumbnail(byte[] imageBytes) throws IOException {
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(imageBytes));
+        if (image == null) {
+            throw new IOException("지원하지 않는 이미지입니다.");
+        }
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        Thumbnails.of(image)
+                .size(Math.min(image.getWidth(), THUMBNAIL_MAX_DIMENSION),
+                        Math.min(image.getHeight(), THUMBNAIL_MAX_DIMENSION))
+                .outputFormat("jpg")
+                .outputQuality(0.75)
+                .toOutputStream(output);
+        return output.toByteArray();
+    }
 
     public byte[] compressImage(MultipartFile file)
             throws IOException {
