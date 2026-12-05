@@ -29,9 +29,4 @@ public interface WearRecordDao {
     // 해당하는 옷이 없으면 빈 목록을 반환한다. 호출 전에 본인 기록인지 확인해야 한다.
     List<Double> findClos(@Param("wearRecordId") long wearRecordId);
 
-    // 기간 안의 착용 기록 수.
-    long countHistory(
-            @Param("userId") long userId,
-            @Param("from") LocalDate from,
-            @Param("to") LocalDate to);
 }
