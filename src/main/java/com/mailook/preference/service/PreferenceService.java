@@ -52,6 +52,14 @@ public class PreferenceService {
         return preferenceDao.isSummarizing(userId, SUMMARIZING_MINUTES);
     }
 
+    // 저장된 피드백 수를 1 늘린다. 성향 줄이 없으면 그대로 둔다.
+    public void increaseFeedbackCount(Long userId) {
+        if (userId == null) {
+            return;
+        }
+        preferenceDao.increaseFeedbackCount(userId);
+    }
+
     // 기본 설정을 처음 저장할 때 성향을 만든다. 바람·습도·햇볕은 보통(2)으로 둔다.
     // 가입 때 초기값은 이력에 남기지 않는다.
     @Transactional
