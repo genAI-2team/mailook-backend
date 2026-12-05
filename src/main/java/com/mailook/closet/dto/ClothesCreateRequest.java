@@ -5,6 +5,7 @@ import java.util.List;
 
 import com.mailook.closet.enums.ClothesCategory;
 import com.mailook.closet.enums.Material;
+import com.mailook.closet.enums.OccasionTag;
 import com.mailook.closet.enums.StorageStatus;
 
 import lombok.AllArgsConstructor;
@@ -44,6 +45,8 @@ public class ClothesCreateRequest {
 
     // 사용자가 AI 분류값을 수정했는지 여부
     private boolean userEdited;
+
+    private List<OccasionTag> tags;
 
     // 여러 벌 등록 시 첫 번째 벌을 포함한 각 벌의 보관 위치
     private List<ClothesPieceCreateRequest> pieces;

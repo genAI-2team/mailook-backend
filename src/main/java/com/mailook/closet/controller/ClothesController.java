@@ -133,7 +133,7 @@ public class ClothesController {
         clothes.setStorageLocationId(request.getStorageLocationId());
         clothes.setStorageStatus(request.getStorageStatus());
         clothes.setUserEdited(request.isUserEdited());
-        clothesService.createClothes(userId, clothes, pieceLocations(request.getPieces()), image);
+        clothesService.createClothes(userId, clothes, pieceLocations(request.getPieces()), request.getTags(), image);
         return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 
