@@ -98,6 +98,13 @@ public class ClothesClassifier {
     private static final String INSTRUCTIONS = """
             [분류 대상 판단 규칙]
 
+            먼저 실제 옷, 신발 또는 등록 가능한 소지품이 사진의 주요 대상인지 확인한다.
+            옷이 아닐 경우에는 옷이 아니기 떄문에 분류할 수 없다고 판단한다.
+            그럴 경우 칸을 채우지 않는다.
+            쇼핑몰 상품 화면은 실제 상품 사진이 주된 대상이면 분류할 수 있다.
+            분류할 대상이 없으면 noClassifiableItem은 true, multipleItemsAmbiguous는 false,
+            classification은 null로 반환한다. 분류할 대상이 있으면 noClassifiableItem은 false다.
+
             이미지에서 여러 벌의 옷이 비슷한 비중으로 나타나거나
             서로 겹쳐 있어 등록할 옷 한 벌을 명확하게 식별할 수 없는 경우,
             multipleItemsAmbiguous는 true로, classification은 null로 반환한다.
@@ -198,6 +205,10 @@ public class ClothesClassifier {
                     .entity(PhotoResult.class);
 
             long responseAt = System.nanoTime();
+            if (photoResult != null && Boolean.TRUE.equals(photoResult.getNoClassifiableItem())) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE,
+                        "옷이나 소지품을 확인할 수 없어요. 등록할 물건이 잘 보이는 사진을 올려 주세요.", null);
+            }
             if (photoResult != null && Boolean.TRUE.equals(photoResult.getMultipleItemsAmbiguous())) {
                 throw new BusinessException(ErrorCode.CLOTHES_MULTIPLE_ITEMS, null);
             }
