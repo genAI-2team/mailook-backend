@@ -44,6 +44,8 @@ dependencies {
 	testAnnotationProcessor 'org.projectlombok:lombok'
 	// Cloudflare R2 (S3 호환) 연동
 	implementation 'software.amazon.awssdk:s3:2.31.0'
+	//Thumbnailator라는 이미지 처리 라이브러리를 사용
+	implementation 'net.coobird:thumbnailator:0.4.20'
 }
 
 dependencyManagement {
