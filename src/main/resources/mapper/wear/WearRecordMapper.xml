@@ -237,6 +237,75 @@
         ORDER BY i.clothes_id
     </select>
 
+    <!-- 그날 본인 기록. forUpdate면 덮어쓰는 동안 이 줄을 잠근다. -->
+    <select id="findByDate" resultMap="wearRecord">
+        SELECT wear_record_id,
+               user_id,
+               recommendation_id,
+               worn_date,
+               situation,
+               inner_top_level,
+               inner_bottom_level,
+               created_at
+        FROM wear_records
+        WHERE user_id = #{userId}
+          AND worn_date = #{wornDate}
+        <if test="forUpdate">
+        FOR UPDATE
+        </if>
+    </select>
+
+    <!-- 피드백이 있으면 착용 기록은 잠긴다. -->
+    <select id="hasFeedback" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1
+            FROM feedbacks
+            WHERE wear_record_id = #{wearRecordId}
+        )
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="wearRecordId" keyColumn="wear_record_id">
+        INSERT INTO wear_records (user_id, recommendation_id, worn_date, situation, inner_top_level, inner_bottom_level)
+        VALUES (#{userId}, #{recommendationId}, #{wornDate}, #{situation}, #{innerTopLevel}, #{innerBottomLevel})
+    </insert>
+
+    <update id="update">
+        UPDATE wear_records
+        SET recommendation_id = #{recommendationId},
+            situation = #{situation},
+            inner_top_level = #{innerTopLevel},
+            inner_bottom_level = #{innerBottomLevel}
+        WHERE wear_record_id = #{wearRecordId}
+          AND user_id = #{userId}
+    </update>
+
+    <!-- 옷 연결 행은 soft delete 컬럼이 없다. 덮어쓸 때만 지우고 새로 넣는다. -->
+    <delete id="deleteItems">
+        DELETE FROM wear_record_items
+        WHERE wear_record_id = #{wearRecordId}
+    </delete>
+
+    <insert id="insertItems">
+        INSERT INTO wear_record_items (wear_record_id, clothes_id)
+        VALUES
+        <foreach collection="clothesIds" item="clothesId" separator=",">
+            (#{wearRecordId}, #{clothesId})
+        </foreach>
+    </insert>
+
+    <select id="findClothes" resultType="com.mailook.closet.entity.Clothes">
+        SELECT c.clothes_id AS clothesId,
+               c.user_id AS userId,
+               c.name,
+               c.category,
+               c.image_url AS imageUrl
+        FROM wear_record_items i
+        JOIN clothes c
+            ON c.clothes_id = i.clothes_id
+        WHERE i.wear_record_id = #{wearRecordId}
+        ORDER BY i.clothes_id
+    </select>
+
     <!-- 이 기록에 연결된 옷 ID. 본인 기록인지는 호출 전에 확인한다. -->
     <select id="findClothesIds" resultType="long">
         SELECT i.clothes_id

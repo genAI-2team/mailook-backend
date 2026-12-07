@@ -233,7 +233,7 @@ public class ClothesController {
         clothes.setBreathability(carry ? null : breathability);
         clothes.setNeckCover(upperBody && Boolean.TRUE.equals(neckCover));
         clothes.setLayerable(upperBody && Boolean.TRUE.equals(layerable));
-        // 방한용 여부는 소품·양말·신발만 저장한다. 값이 없으면 일반(false)으로 본다.
+        // 방한용 여부는 액세서리·양말·신발만 저장한다. 값이 없으면 일반(false)으로 본다.
         boolean partial = category == ClothesCategory.ACCESSORY || category == ClothesCategory.SOCKS
                 || category == ClothesCategory.SHOES;
         clothes.setWinterItem(partial ? Boolean.TRUE.equals(winterItem) : null);
