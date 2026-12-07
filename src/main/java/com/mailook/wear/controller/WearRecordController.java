@@ -8,6 +8,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -16,6 +18,9 @@ import com.mailook.global.security.LoginUser;
 import com.mailook.wear.service.WearRecordService;
 import com.mailook.wear.dto.WearRecordResponse;
 import com.mailook.wear.dto.WearRecordQueryResponse;
+import com.mailook.wear.dto.WearRecordRequest;
+import com.mailook.wear.dto.WearRecordSaveResponse;
+import com.mailook.wear.dto.WearRecordTodayResponse;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -54,6 +59,20 @@ public class WearRecordController {
 
         // 착용 기록이 1 이상이면서 조회에도 성공했을 때, data에 DTO 목록을 반환한다.
         return ResponseEntity.ok(new WearRecordQueryResponse(true, records, null));
+    }
+
+    // 오늘 입은 옷을 직접 골라 기록한다(추천 없이). 하루 1개, 피드백 전이면 덮어쓴다.
+    // 응답은 다른 저장 API(피드백 등)처럼 DTO 본문 그대로이고, 실패는 공통 예외 처리기가 { code, message }로 만든다.
+    @PostMapping
+    public WearRecordSaveResponse saveDirect(@AuthenticationPrincipal Jwt jwt,
+                                             @RequestBody WearRecordRequest request) {
+        return wearRecordService.saveDirect(LoginUser.userId(jwt), request);
+    }
+
+    // 오늘 착용 기록. 없으면 본문 없이 200이다.
+    @GetMapping("/today")
+    public WearRecordTodayResponse getToday(@AuthenticationPrincipal Jwt jwt) {
+        return wearRecordService.findToday(LoginUser.userId(jwt));
     }
 
 }
