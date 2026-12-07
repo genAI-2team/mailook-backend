@@ -22,6 +22,7 @@ public class ClothesUpdateRequest extends StorageUpdateRequest {
     private Integer breathability;
     private Boolean neckCover;
     private Boolean layerable;
+    private Boolean winterItem; // 방한용 여부. ACCESSORY·SOCKS·SHOES만 쓴다.
     private List<OccasionTag> tags;
     private List<ClothesPieceCreateRequest> pieces;
     private ClothesClassification photoClassification;
