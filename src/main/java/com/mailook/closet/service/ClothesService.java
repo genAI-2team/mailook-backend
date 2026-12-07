@@ -84,6 +84,15 @@ public class ClothesService {
                 : TEMP_PHOTO_URL;
     }
 
+    // 의류와 사진 키가 모두 로그인 사용자 소유인지 확인한 뒤 원본을 읽습니다.
+    byte[] readPhotoForTryOn(long userId, long clothesId) {
+        String key = findOwned(userId, clothesId).getImageUrl();
+        if (!isOwnedPhotoKey(userId, key)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "옷 사진이 등록된 의류를 선택해 주세요.", null);
+        }
+        return r2StorageService.readPhoto(key);
+    }
+
     private boolean isOwnedPhotoKey(long userId, String key) {
         String prefix = "clothes/" + userId + "/";
         return key != null && key.startsWith(prefix)
