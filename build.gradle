@@ -29,6 +29,8 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-security'
 	implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
 	implementation 'org.springframework.ai:spring-ai-starter-model-openai'
+	// 보온 근거 RAG: pgvector 벡터 저장소(vector_store)
+	implementation 'org.springframework.ai:spring-ai-starter-vector-store-pgvector'
 	implementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter:3.0.5'
 	// Redis (날씨 캐시)
 	implementation 'org.springframework.boot:spring-boot-starter-data-redis'
