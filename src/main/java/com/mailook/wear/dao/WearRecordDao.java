@@ -6,6 +6,7 @@ import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import com.mailook.closet.entity.Clothes;
 import com.mailook.wear.dto.WearRecordResponse;
 import com.mailook.wear.entity.WearRecord;
 
@@ -31,5 +32,31 @@ public interface WearRecordDao {
 
     // 이 기록에 연결된 옷 ID. 호출 전에 본인 기록인지 확인해야 한다.
     List<Long> findClothesIds(@Param("wearRecordId") long wearRecordId);
+
+    // 그날 본인 기록. 없으면 null. forUpdate면 덮어쓰기 동안 같은 날 기록을 잠근다.
+    WearRecord findByDate(
+            @Param("userId") long userId,
+            @Param("wornDate") LocalDate wornDate,
+            @Param("forUpdate") boolean forUpdate);
+
+    // 이 기록에 피드백이 있으면 true. 피드백이 있으면 기록은 잠긴다.
+    boolean hasFeedback(@Param("wearRecordId") long wearRecordId);
+
+    // 새 기록을 만들고 wearRecordId를 채운다. 같은 날 기록이 있으면 UNIQUE 위반이 난다.
+    int insert(WearRecord wearRecord);
+
+    // 피드백 전 기록을 새 값으로 덮어쓴다.
+    int update(WearRecord wearRecord);
+
+    // 기록의 옷을 모두 뗀다. 덮어쓸 때 새 옷을 넣기 전에 부른다.
+    int deleteItems(@Param("wearRecordId") long wearRecordId);
+
+    // 기록에 입은 옷을 붙인다.
+    int insertItems(
+            @Param("wearRecordId") long wearRecordId,
+            @Param("clothesIds") List<Long> clothesIds);
+
+    // 기록에 붙은 옷. 지운 옷도 지난 기록 표시를 위해 그대로 돌려준다.
+    List<Clothes> findClothes(@Param("wearRecordId") long wearRecordId);
 
 }
