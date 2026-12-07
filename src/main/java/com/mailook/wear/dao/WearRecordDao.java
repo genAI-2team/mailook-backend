@@ -29,4 +29,7 @@ public interface WearRecordDao {
     // 해당하는 옷이 없으면 빈 목록을 반환한다. 호출 전에 본인 기록인지 확인해야 한다.
     List<Double> findClos(@Param("wearRecordId") long wearRecordId);
 
+    // 이 기록에 연결된 옷 ID. 호출 전에 본인 기록인지 확인해야 한다.
+    List<Long> findClothesIds(@Param("wearRecordId") long wearRecordId);
+
 }

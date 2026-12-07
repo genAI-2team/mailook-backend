@@ -38,6 +38,13 @@ public class WearRecordService {
     // 착용 기록에 연결된 실제 옷 중 clo 값이 있는 옷의 보온력 목록을 조회한다.
     // 해당하는 옷이 없으면 빈 목록을 반환한다. 호출 전에 본인 기록인지 확인해야 한다.
     public List<Double> findClos(long wearRecordId) {
-        return wearRecordDao.findClos(wearRecordId);
+        List<Double> clos = wearRecordDao.findClos(wearRecordId);
+        return clos == null ? List.of() : clos;
+    }
+
+    // 이 기록에 연결된 옷 ID. 없으면 빈 목록이다. 호출 전에 본인 기록인지 확인해야 한다.
+    public List<Long> findClothesIds(long wearRecordId) {
+        List<Long> clothesIds = wearRecordDao.findClothesIds(wearRecordId);
+        return clothesIds == null ? List.of() : clothesIds;
     }
 }
