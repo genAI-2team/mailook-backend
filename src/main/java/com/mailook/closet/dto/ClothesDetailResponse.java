@@ -23,6 +23,7 @@ public class ClothesDetailResponse {
     private final BigDecimal clo;
     private final boolean neckCover;
     private final boolean layerable;
+    private final Boolean winterItem; // 방한용 여부. ACCESSORY·SOCKS·SHOES만 값이 있고 나머지는 null
     private final Integer breathability;
     private final Long storageLocationId;
     private final String storageLocationName;
