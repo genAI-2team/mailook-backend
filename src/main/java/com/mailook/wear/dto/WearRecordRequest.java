@@ -14,7 +14,7 @@ public class WearRecordRequest {
     // 직접 선택하거나 추천 조합에서 교체한 뒤 실제로 입을 옷의 ID다.
     private List<Long> clothesIds;
     private Situation situation;
-    // 없으면 NONE. 등록은 아직 하지 않는다.
+    // 그날 입은 내의 단계. 없으면 NONE으로 저장한다.
     private InnerLevel innerTopLevel;
     private InnerLevel innerBottomLevel;
 }

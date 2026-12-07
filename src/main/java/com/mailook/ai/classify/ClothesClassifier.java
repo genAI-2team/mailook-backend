@@ -256,7 +256,7 @@ public class ClothesClassifier {
             result.setNeckCover(false);
             result.setLayerable(false);
         }
-        // 방한용 여부는 소품·양말·신발만 둔다. 답이 없으면 일반(false)으로 본다.
+        // 방한용 여부는 액세서리·양말·신발만 둔다. 답이 없으면 일반(false)으로 본다.
         boolean partial = category == ClothesCategory.ACCESSORY || category == ClothesCategory.SOCKS
                 || category == ClothesCategory.SHOES;
         result.setWinterItem(partial ? Boolean.TRUE.equals(result.getWinterItem()) : null);
