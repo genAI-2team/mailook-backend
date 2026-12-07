@@ -180,6 +180,13 @@ public class ClothesClassifier {
             category가 TOP 또는 ONE_PIECE이고, 소매가 없거나 끈으로 되어 있어
             안에 다른 상의를 받쳐 입을 수도 있는 경우에만 true를 반환한다.
             그 외의 모든 경우에는 false를 반환한다.
+
+            9. winterItem
+            category가 ACCESSORY, SOCKS, SHOES일 때만 판단한다.
+            추위를 막으려고 쓰는 방한용이면 true, 아니면 false를 반환한다.
+            - true 예: 장갑, 울·니트 머플러, 비니·털모자·귀마개, 울·기모·수면 양말, 두꺼운 타이즈, 털·패딩 부츠
+            - false 예: 실크·면 스카프, 캡·버킷햇, 얇은 양말·스타킹, 운동화·구두·샌들, 벨트·안경·시계
+            그 외 category는 null을 반환한다.
             """.formatted(
                     Arrays.toString(ClothesCategory.values()),
                     subTypeGuide(),
@@ -249,6 +256,10 @@ public class ClothesClassifier {
             result.setNeckCover(false);
             result.setLayerable(false);
         }
+        // 방한용 여부는 소품·양말·신발만 둔다. 답이 없으면 일반(false)으로 본다.
+        boolean partial = category == ClothesCategory.ACCESSORY || category == ClothesCategory.SOCKS
+                || category == ClothesCategory.SHOES;
+        result.setWinterItem(partial ? Boolean.TRUE.equals(result.getWinterItem()) : null);
 
         // 소지품은 보온력과 통풍 값을 적용하지 않는다.
         if (category == ClothesCategory.CARRY_ITEM) {

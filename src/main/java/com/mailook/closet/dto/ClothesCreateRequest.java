@@ -36,6 +36,7 @@ public class ClothesCreateRequest {
 
     // 안에 다른 상의를 받쳐 입을 수 있는지. TOP과 ONE_PIECE 외에는 false
     private boolean layerable;
+    private Boolean winterItem; // 방한용 여부. ACCESSORY·SOCKS·SHOES만 쓴다.
 
      // null이면 보관 위치 지정 없음
     private Long storageLocationId;
