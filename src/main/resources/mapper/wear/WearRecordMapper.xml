@@ -236,4 +236,12 @@
           AND c.clo IS NOT NULL
         ORDER BY i.clothes_id
     </select>
+
+    <!-- 이 기록에 연결된 옷 ID. 본인 기록인지는 호출 전에 확인한다. -->
+    <select id="findClothesIds" resultType="long">
+        SELECT i.clothes_id
+        FROM wear_record_items i
+        WHERE i.wear_record_id = #{wearRecordId}
+        ORDER BY i.clothes_id
+    </select>
 </mapper>
