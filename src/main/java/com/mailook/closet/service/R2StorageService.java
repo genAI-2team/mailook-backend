@@ -1,5 +1,6 @@
 package com.mailook.closet.service;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.util.UUID;
 
@@ -9,6 +10,7 @@ import org.springframework.stereotype.Service;
 import com.mailook.global.exception.BusinessException;
 import com.mailook.global.exception.ErrorCode;
 
+import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -55,6 +57,28 @@ public class R2StorageService {
         return r2Presigner.presignGetObject(GetObjectPresignRequest.builder()
                 .signatureDuration(Duration.ofHours(1)).getObjectRequest(request).build())
                 .url().toString();
+    }
+
+    // 이미지 생성에 필요한 원본을 R2에서 최대 10MB까지 읽습니다.
+    byte[] readPhoto(String key) {
+        int maxPhotoBytes = 10 * 1024 * 1024;
+        GetObjectRequest request = GetObjectRequest.builder().bucket(bucket).key(key).build();
+        try (ResponseInputStream<GetObjectResponse> photo = r2Client.getObject(request)) {
+            Long contentLength = photo.response().contentLength();
+            if (contentLength != null && contentLength > maxPhotoBytes) {
+                photo.abort();
+                throw new BusinessException(ErrorCode.CLOTHES_LOAD_FAILED, null);
+            }
+            // 응답에 크기가 없을 때도 상한을 확인할 수 있도록 한 바이트 더 읽습니다.
+            byte[] bytes = photo.readNBytes(maxPhotoBytes + 1);
+            if (bytes.length == 0 || bytes.length > maxPhotoBytes) {
+                photo.abort();
+                throw new BusinessException(ErrorCode.CLOTHES_LOAD_FAILED, null);
+            }
+            return bytes;
+        } catch (IOException | SdkException exception) {
+            throw new BusinessException(ErrorCode.CLOTHES_LOAD_FAILED, exception);
+        }
     }
 
     public void delete(String key) {
