@@ -28,8 +28,8 @@ public class BodyPhotoService {
 
     // 이미지 생성에 필요한 전신 사진과 옷 사진을 순서대로 모읍니다.
     public List<ReferencePhoto> loadReferences(long userId, byte[] image, List<Long> clothesIds) {
-        // 옷 ID 목록에는 1~5개가 들어 있어야 합니다.
-        if (clothesIds == null || clothesIds.isEmpty() || clothesIds.size() > 5) {
+        // 옷 ID 목록에는 1~10개가 들어 있어야 합니다.
+        if (clothesIds == null || clothesIds.isEmpty() || clothesIds.size() > 10) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "입힐 옷을 선택해 주세요.", null);
         }
 

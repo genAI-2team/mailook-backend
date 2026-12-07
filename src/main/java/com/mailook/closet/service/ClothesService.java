@@ -28,6 +28,7 @@ import com.mailook.closet.enums.StorageStatus;
 import com.mailook.global.exception.BusinessException;
 import com.mailook.global.exception.ErrorCode;
 import com.mailook.util.ImageCompressionUtil;
+import com.mailook.warmth.service.WarmthReferenceService;
 
 /** 사용자별 옷 목록과 사진을 조회하고, 새 옷을 사진 및 보관 위치와 함께 등록한다. */
 @Service
@@ -46,12 +47,15 @@ public class ClothesService {
 
     private final ImageCompressionUtil imageCompressionUtil;
 
+    private final WarmthReferenceService warmthReferenceService; // AI clo를 근거 문서 값으로 바꾼다.
+
     public ClothesService(
             ClothesDao clothesDao,
             StorageLocationDao storageDao,
             ClothesClassifier clothesClassifier,
             R2StorageService r2StorageService,
-            ImageCompressionUtil imageCompressionUtil) {
+            ImageCompressionUtil imageCompressionUtil,
+            WarmthReferenceService warmthReferenceService) {
 
         this.clothesDao = clothesDao;
         this.storageDao = storageDao;
@@ -59,6 +63,7 @@ public class ClothesService {
 
         this.r2StorageService = r2StorageService;
         this.imageCompressionUtil = imageCompressionUtil;
+        this.warmthReferenceService = warmthReferenceService;
     }
 
     /** 카테고리와 보관 상태로 사용자의 옷을 페이지 단위로 조회한다. */
@@ -236,8 +241,12 @@ public class ClothesService {
                     compressedImage.length / 1024.0);
 
             // 압축된 이미지로 LLM 호출
-            return clothesClassifier.classify(
+            ClothesClassification result = clothesClassifier.classify(
                     contentType, compressedImage);
+
+            // 보온 근거 RAG: 근거 문서를 찾아 clo를 그 값으로 바꾼다. 실패하면 AI 추정값을 둔다.
+            warmthReferenceService.applyReference(result);
+            return result;
 
         } catch (IOException exception) {
             throw new BusinessException(
@@ -259,6 +268,7 @@ public class ClothesService {
         clothes.setClo(result.getClo());
         clothes.setNeckCover(result.isNeckCover());
         clothes.setLayerable(result.isLayerable());
+        clothes.setWinterItem(result.getWinterItem());
         clothes.setBreathability(result.getBreathability());
         return clothesDao.updateClassification(clothes);
     }
@@ -375,6 +385,7 @@ public class ClothesService {
             row.setBreathability(template.getBreathability());
             row.setNeckCover(template.isNeckCover());
             row.setLayerable(template.isLayerable());
+            row.setWinterItem(template.getWinterItem());
             row.setStorageStatus(template.getStorageStatus());
             row.setImageUrl(template.getImageUrl());
             row.setUserEdited(template.isUserEdited());

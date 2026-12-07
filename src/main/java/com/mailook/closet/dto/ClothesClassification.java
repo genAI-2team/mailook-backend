@@ -21,5 +21,6 @@ public class ClothesClassification {
     private BigDecimal clo; // 추정 보온력. 소지품은 null
     private boolean neckCover; // TOP 또는 ONE_PIECE가 목을 덮으면 true
     private boolean layerable; // TOP 또는 ONE_PIECE를 안에 받쳐 입을 수 있으면 true
+    private Boolean winterItem; // 방한용 여부. ACCESSORY·SOCKS·SHOES만 true/false, 나머지는 null
     private Integer breathability; // 추정 통풍 정도. 1(낮음)부터 3(높음)까지이며 소지품은 null
 }
