@@ -32,7 +32,8 @@ import com.mailook.closet.dto.ClothesDetailResponse;
 import com.mailook.closet.dto.ClothesListItem;
 import com.mailook.closet.dto.ClothesListResponse;
 import com.mailook.closet.dto.ClothesUpdateRequest;
-import com.mailook.closet.dto.StorageUpdateRequest;
+import com.mailook.closet.dto.ClothesPieceResponse;
+import com.mailook.closet.dto.ClothesStatusRequest;
 import com.mailook.closet.entity.Clothes;
 import com.mailook.closet.entity.StorageLocation;
 import com.mailook.closet.enums.ClothesCategory;
@@ -98,7 +99,8 @@ public class ClothesController {
                     item.getWinterItem(),
                     imageUrl,
                     item.getStorageStatus(),
-                    locationNames.get(item.getStorageLocationId())));
+                    locationNames.get(item.getStorageLocationId()),
+                    item.getPieceCount() == null ? 1 : item.getPieceCount()));
         }
         return new ClothesListResponse(items, page, size, total);
     }
@@ -174,18 +176,17 @@ public class ClothesController {
                 .body(Map.of("clothesId", copiedClothesId));
     }
 
-    // 옷 보관 정보 변경
-    @PatchMapping("/{clothesId}/storage")
-    public ClothesDetailResponse updateClothesStorage(
+    // 옷 한 벌의 보관 상태(꺼내 둠 / 보관 중)만 바꾼다. 옷장 카드 메뉴가 쓴다.
+    // 보관 상태는 옷의 값이라 보관 위치와 묶지 않는다. 위치는 수정(PUT)에서만 바꾼다.
+    @PatchMapping("/{clothesId}/status")
+    public ClothesDetailResponse updateClothesStatus(
             @PathVariable("clothesId") long clothesId,
-            @RequestBody StorageUpdateRequest request,
+            @RequestBody ClothesStatusRequest request,
             @AuthenticationPrincipal Jwt jwt) {
-        Clothes changes = new Clothes();
-        changes.setUserId(LoginUser.userId(jwt));
-        changes.setClothesId(clothesId);
-        changes.setStorageLocationId(request.getStorageLocationId());
-        changes.setStorageStatus(request.getStorageStatus());
-        return toDetail(clothesService.updateClothesStorage(changes));
+        if (request == null || request.getStorageStatus() == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "보관 상태를 보내 주세요.", null);
+        }
+        return toDetail(clothesService.updateStatus(LoginUser.userId(jwt), clothesId, request.getStorageStatus()));
     }
 
     private Clothes saveClothes(long userId, long clothesId, ClothesUpdateRequest request, MultipartFile image) {
@@ -204,9 +205,10 @@ public class ClothesController {
         }
         changes.setStorageLocationId(request.getStorageLocationId());
         changes.setStorageStatus(request.getStorageStatus());
+        // groupPieces: 같은 묶음의 다른 벌 위치. 벌마다 위치가 따로라 이 화면에서 한 벌씩 저장한다.
         return clothesService.updateClothes(userId, clothesId, changes, hasClothesInfo,
                 request.getTags(), pieceLocations(request.getPieces()),
-                request.getPhotoClassification(), image);
+                request.getPhotoClassification(), image, request.getGroupPieces(), request.getRemovedPieceIds());
     }
 
     // 등록과 수정이 같은 기준으로 이름, 분류, 보온력, 통풍을 확인한다.
@@ -256,6 +258,16 @@ public class ClothesController {
     private ClothesDetailResponse toDetail(Clothes clothes) {
         StorageLocation location = storageService.find(clothes.getUserId(), clothes.getStorageLocationId());
         List<OccasionTag> tags = clothesService.findTags(clothes);
+        // 같은 묶음의 벌마다 보관 위치 이름을 붙인다.
+        Map<Long, String> locationNames = new HashMap<>();
+        for (StorageLocation each : storageService.findLocations(clothes.getUserId())) {
+            locationNames.put(each.getStorageLocationId(), each.getName());
+        }
+        List<ClothesPieceResponse> pieces = new ArrayList<>();
+        for (Clothes piece : clothesService.findGroupPieces(clothes.getUserId(), clothes.getClothesId())) {
+            pieces.add(new ClothesPieceResponse(piece.getClothesId(), piece.getStorageLocationId(),
+                    locationNames.get(piece.getStorageLocationId()), piece.getStorageStatus()));
+        }
         return new ClothesDetailResponse(
                 clothes.getClothesId(),
                 clothes.getName(),
@@ -273,6 +285,7 @@ public class ClothesController {
                 // 상세 imageUrl도 같은 공개 주소다.
                 clothesService.displayPhotoUrl(clothes),
                 clothes.isUserEdited(),
-                tags);
+                tags,
+                pieces);
     }
 }

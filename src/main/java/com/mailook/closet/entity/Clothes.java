@@ -51,6 +51,9 @@ public class Clothes {
     // 같은 옷 묶음 ID. 새 옷은 자기 clothesId, 복사한 옷은 원본의 sameGroupId
     private Long sameGroupId;
 
+    // 같은 묶음의 벌 수. 컬럼이 아니라 옷장 목록 조회에서만 채운다.
+    private Integer pieceCount;
+
     // 논리 삭제 시각. deletedAt에서 null이면 삭제되지 않은 옷
     private Date deletedAt;
     private Date createdAt;

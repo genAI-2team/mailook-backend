@@ -31,4 +31,6 @@ public class ClothesDetailResponse {
     private final String imageUrl;
     private final boolean userEdited;
     private final List<OccasionTag> tags;
+    // 같은 옷 묶음의 모든 벌(이 옷 포함, 등록 순). 한 벌이면 자기 자신 하나다.
+    private final List<ClothesPieceResponse> pieces;
 }
