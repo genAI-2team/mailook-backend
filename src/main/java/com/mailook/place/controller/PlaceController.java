@@ -4,14 +4,15 @@ package com.mailook.place.controller;
 import com.mailook.global.security.LoginUser;
 import com.mailook.place.dto.PlaceRequest;
 import com.mailook.place.dto.PlaceResponse;
+import com.mailook.place.dto.RouteCandidate;
 import com.mailook.place.service.PlaceService;
 import com.mailook.place.service.RouteService;
 import com.mailook.place.entity.TodayRoute;
-import java.util.Map;
-import org.springframework.dao.DataAccessException;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -20,7 +21,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 import lombok.extern.slf4j.Slf4j;
 
 /** [2026-12-04] 기본 장소 등록과 userId 기반 오늘 동선 확인 API. 계산은 RouteService에서 처리한다. */
@@ -46,9 +46,24 @@ public class PlaceController {
     // 내부 추천·분석 서비스는 HTTP/JWT 없이 getTodayRoute(userId)를 계속 직접 호출한다.
     // [변경 전 — 2026-12-04] 오늘 방문할 장소 목록만 응답했다.
     // [변경 후 — 2026-12-04] 동일 주소에서 집 출발·장소 도착/출발·귀가 timeline과 시간 충돌 warnings도 반환한다.
+    // [변경 전 — 2026-12-08] 쿼리 파라미터 userId로 누구의 동선이든 인증 없이 조회할 수 있었다(설계에 없던 공개 조회).
+    // @GetMapping("/route/today")
+    // public TodayRoute todayRoute(@RequestParam("userId") Long userId) {
+    //     return routeService.getTodayRoute(userId);
+    // }
+    // [변경 후 — 2026-12-08] 로그인한 본인 동선만 조회한다.
+    // placeIds를 주면 '오늘 동선 바꾸기'에서 고른 장소로 만든 동선을 미리 보여준다(저장하지 않음).
+    // placeIds 생략 = 요일 기본값, placeIds= (빈 값) = 활동 장소 없이 집만.
     @GetMapping("/route/today")
-    public TodayRoute todayRoute(@RequestParam("userId") Long userId) {
-        return routeService.getTodayRoute(userId);
+    public TodayRoute todayRoute(@AuthenticationPrincipal Jwt jwt,
+                                 @RequestParam(name = "placeIds", required = false) List<Long> placeIds) {
+        return routeService.getTodayRoute(LoginUser.userId(jwt), placeIds);
+    }
+
+    // [2026-12-08] '오늘 동선 바꾸기' 후보: 등록한 활동 장소 전부와 오늘 원래 가는 곳인지(scheduled).
+    @GetMapping("/route/candidates")
+    public List<RouteCandidate> routeCandidates(@AuthenticationPrincipal Jwt jwt) {
+        return routeService.getRouteCandidates(LoginUser.userId(jwt), LocalDate.now(ZoneId.of("Asia/Seoul")));
     }
 
     // [변경 전 — 2026-11-28] @PostMapping("/info")
