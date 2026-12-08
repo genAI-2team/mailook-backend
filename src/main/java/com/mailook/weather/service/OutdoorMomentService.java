@@ -31,6 +31,9 @@ public class OutdoorMomentService {
     // 집 출발을 첫 기준으로 시각을 잡는다. 다음 도착이 앞 장소 도착(첫 장소는 집 출발)보다 이르면 그날부터 하루를 더한다.
     // 한 장소에서 출발이 도착보다 이르면 출발은 도착 다음날이다.
     // 이동 시각은 앞 장소 출발과 다음 장소 도착 중 이른 쪽이다. 겹치지 않으면 앞 장소 출발과 같다.
+    // [2026-12-08] 첫 장소 도착이 집 출발보다 이르면 그날은 더 일찍 나간 것으로 보고, 집 출발을 첫 도착 시각으로 당긴다.
+    // 집 나가는 시간은 하나뿐인데 활동 장소는 요일마다 달라서 생기는 경우다(예: 평소 07:30 출발, 수요일 학원 07:00 도착).
+    // 전에는 첫 도착을 다음 날로 넘겨 오늘 추천이 내일 날씨로 계산됐다. 자정을 넘는 판단은 앞 장소보다 이른 도착에만 한다.
     public List<OutdoorMoment> build(Long userId, LocalDate date, List<Pupdate> route) {
         if (userId == null || date == null || route == null || route.isEmpty()) {
             return List.of();
@@ -56,6 +59,10 @@ public class OutdoorMomentService {
         }
 
         LocalDateTime departAt = roll(date, home.getDepartTime(), null);
+        LocalDateTime firstArriveAt = roll(date, activities.getFirst().getArriveTime(), null);
+        if (departAt != null && firstArriveAt != null && firstArriveAt.isBefore(departAt)) {
+            departAt = firstArriveAt;
+        }
         LocalDateTime anchor = departAt;
         List<LocalDateTime> arrives = new ArrayList<>();
         List<LocalDateTime> leaves = new ArrayList<>();
@@ -83,6 +90,114 @@ public class OutdoorMomentService {
         sortByForecastAt(moments);
         number(moments);
         return moments;
+    }
+
+    // [2026-12-08] 홈 날씨 띠용 요약. 추천의 시점 목록(build)과 따로 만든다.
+    // build의 이동 시점은 양쪽 장소 중 더 불리한 쪽 날씨라 집 날씨가 빠질 수 있다. 띠는 항상 집에서 시작하도록
+    // 집은 출발 시각의 집 좌표 날씨로, 활동 장소는 도착·출발 시각(야외·혼합이면 머무는 동안 매시)의 그 장소 날씨로 본다.
+    // 그날 체감이 한 번이라도 20° 미만이면 추운 날로 보고 활동 장소 중 가장 추운 때를, 아니면 가장 더운 때를 고른다.
+    public Summary summarize(LocalDate date, List<Pupdate> route) {
+        Summary summary = new Summary();
+        if (date == null || route == null || route.isEmpty()) {
+            return summary;
+        }
+        Pupdate home = null;
+        List<Pupdate> activities = new ArrayList<>();
+        for (Pupdate place : route) {
+            if (place.getPlaceType() == PlaceType.HOME && home == null) {
+                home = place;
+                continue;
+            }
+            activities.add(place);
+        }
+        if (home == null) {
+            return summary;
+        }
+        if (activities.isEmpty()) {
+            // 나갈 곳이 없는 날은 집의 낮 날씨 하나만 보여준다.
+            List<Point> daytime = new ArrayList<>();
+            for (LocalDateTime hour = date.atTime(12, 0); !hour.isAfter(date.atTime(18, 0)); hour = hour.plusHours(1)) {
+                addPoint(daytime, home, hour, WeatherMoment.DAYTIME.name());
+            }
+            summary.cold = daytime.stream().anyMatch(point -> point.snapshot.getFeelsLike() < SPLIT_TEMP);
+            summary.home = extreme(daytime, summary.cold);
+            return summary;
+        }
+
+        LocalDateTime departAt = roll(date, home.getDepartTime(), null);
+        LocalDateTime firstArriveAt = roll(date, activities.getFirst().getArriveTime(), null);
+        if (departAt != null && firstArriveAt != null && firstArriveAt.isBefore(departAt)) {
+            departAt = firstArriveAt;
+        }
+        List<Point> homePoints = new ArrayList<>();
+        if (departAt != null) {
+            addPoint(homePoints, home, departAt, WeatherMoment.DEPART.name());
+        }
+        summary.home = homePoints.isEmpty() ? null : homePoints.getFirst();
+
+        List<Point> candidates = new ArrayList<>();
+        LocalDateTime anchor = departAt;
+        for (Pupdate activity : activities) {
+            LocalDateTime arriveAt = roll(date, activity.getArriveTime(), anchor);
+            LocalDateTime leaveAt = roll(date, activity.getLeaveTime(), arriveAt != null ? arriveAt : anchor);
+            anchor = mark(anchor, arriveAt);
+            if (arriveAt != null) addPoint(candidates, activity, arriveAt, "ARRIVE");
+            if (leaveAt != null) addPoint(candidates, activity, leaveAt, "LEAVE");
+            boolean outdoor = activity.getEnvironment() == PlaceEnvironment.OUTDOOR
+                    || activity.getEnvironment() == PlaceEnvironment.MIXED;
+            if (outdoor && arriveAt != null && leaveAt != null) {
+                LocalDateTime from = arriveAt.withMinute(0).withSecond(0).withNano(0).plusHours(1);
+                for (LocalDateTime hour = from; hour.isBefore(leaveAt); hour = hour.plusHours(1)) {
+                    addPoint(candidates, activity, hour, WeatherMoment.STAY_OUTDOOR.name());
+                }
+            }
+        }
+        summary.cold = (summary.home != null && summary.home.snapshot.getFeelsLike() < SPLIT_TEMP)
+                || candidates.stream().anyMatch(point -> point.snapshot.getFeelsLike() < SPLIT_TEMP);
+        summary.peak = extreme(candidates, summary.cold);
+        return summary;
+    }
+
+    private void addPoint(List<Point> points, Pupdate place, LocalDateTime at, String kind) {
+        WeatherSnapshot snapshot = read(place, at);
+        if (snapshot == null) {
+            return;
+        }
+        Point point = new Point();
+        point.place = place;
+        point.kind = kind;
+        point.at = at;
+        point.snapshot = snapshot;
+        points.add(point);
+    }
+
+    // 추운 날이면 체감이 가장 낮은 때, 더운 날이면 가장 높은 때. 같으면 이른 시각이 남는다.
+    private Point extreme(List<Point> points, boolean cold) {
+        Point picked = null;
+        for (Point point : points) {
+            double value = point.snapshot.getFeelsLike();
+            if (picked == null
+                    || (cold && value < picked.snapshot.getFeelsLike())
+                    || (!cold && value > picked.snapshot.getFeelsLike())) {
+                picked = point;
+            }
+        }
+        return picked;
+    }
+
+    // 홈 날씨 띠 요약 결과. 컨트롤러가 응답 모양으로 바꾼다.
+    public static class Summary {
+        public boolean cold;
+        public Point home;
+        public Point peak;
+    }
+
+    // 장소·시각·그때의 예보 한 점
+    public static class Point {
+        public Pupdate place;
+        public String kind;
+        public LocalDateTime at;
+        public WeatherSnapshot snapshot;
     }
 
     // seq가 시간 순서가 되도록 한다. 같은 시각은 넣은 순서를 유지한다.
