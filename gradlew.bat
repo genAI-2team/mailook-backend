@@ -17,6 +17,8 @@
 @rem
 
 @if "%DEBUG%"=="" @echo off
+@rem Match the UTF-8 output of the application's JavaExec tasks on Windows.
+@chcp.com 65001 >NUL
 @rem ##########################################################################
 @rem
 @rem  Gradle startup script for Windows
