@@ -37,7 +37,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/signup").permitAll()
                 // [변경 전 — 2026-12-04] 오늘 동선 조회도 아래 authenticated 규칙으로 JWT를 요구했다.
                 // [변경 후 — 2026-12-04] 요청에 따라 이 GET 경로만 userId로 인증 없이 확인하도록 허용한다.
-                .requestMatchers(HttpMethod.GET, "/api/places/route/today").permitAll()
+                // .requestMatchers(HttpMethod.GET, "/api/places/route/today").permitAll()
+                // [변경 후 — 2026-12-08] 남의 동선을 조회할 수 있어 공개를 되돌린다. 오늘 동선도 JWT로 본인만 조회한다.
                 .anyRequest().authenticated())
             .formLogin(form -> form.disable())
             .httpBasic(basic -> basic.disable())
