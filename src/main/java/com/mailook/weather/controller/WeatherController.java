@@ -16,6 +16,7 @@ import com.mailook.preference.service.PreferenceService;
 import com.mailook.warmth.service.WarmthCalculator;
 import com.mailook.weather.dto.MomentWeatherResponse;
 import com.mailook.weather.dto.OutdoorMoment;
+import com.mailook.weather.dto.WeatherSummaryResponse;
 import com.mailook.weather.entity.WeatherSnapshot;
 import com.mailook.weather.enums.WeatherKind;
 import com.mailook.weather.service.OutdoorMomentService;
@@ -108,5 +109,46 @@ public class WeatherController {
             responses.add(item);
         }
         return responses;
+    }
+
+    // [2026-12-08] 홈 날씨 띠: 집 출발 날씨와, 활동 장소에서 오늘 가장 추운 때(추운 날) 또는 가장 더운 때(더운 날).
+    // placeIds를 주면 '오늘 동선 바꾸기'로 고른 활동 장소 기준이다(GET /api/places/route/today와 같은 규칙).
+    @GetMapping("/today/summary")
+    public WeatherSummaryResponse summary(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(name = "placeIds", required = false) List<Long> placeIds) {
+        long userId = LoginUser.userId(jwt);
+        if (date == null) {
+            date = LocalDate.now(SEOUL);
+        }
+        List<Pupdate> route = routeService.getRoute(userId, date, placeIds);
+        OutdoorMomentService.Summary summary = outdoorMomentService.summarize(date, route);
+        WeatherSummaryResponse response = new WeatherSummaryResponse();
+        if (summary.home != null || summary.peak != null) {
+            response.setSeason(summary.cold ? "COLD" : "HOT");
+        }
+        response.setHome(toPoint(summary.home));
+        response.setPeak(toPoint(summary.peak));
+        return response;
+    }
+
+    private MomentWeatherResponse toPoint(OutdoorMomentService.Point point) {
+        if (point == null) {
+            return null;
+        }
+        WeatherSnapshot snapshot = point.snapshot;
+        MomentWeatherResponse item = new MomentWeatherResponse();
+        item.setMoment(point.kind);
+        item.setTime(point.at.format(HOUR_MINUTE));
+        item.setPlaceId(point.place.getPlaceId());
+        item.setPlaceName(point.place.getName());
+        item.setFeelsLike(snapshot.getFeelsLike());
+        item.setTemperature(snapshot.getTemperature());
+        item.setWindSpeed(snapshot.getWindSpeed());
+        item.setHumidity(snapshot.getHumidity());
+        item.setSky(snapshot.getSky());
+        item.setPrecipitationType(snapshot.getPrecipitationType());
+        return item;
     }
 }
