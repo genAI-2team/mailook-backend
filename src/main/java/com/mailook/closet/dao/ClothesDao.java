@@ -48,8 +48,26 @@ public interface ClothesDao {
     // 묶음 대표 ID에 새 상황 태그 목록을 등록한다.
     int insertTags(@Param("clothesId") long clothesId, @Param("tags") List<OccasionTag> tags);
 
-    // 보관 위치를 수정한다. 없으면 지정 없음이다. 상태가 있으면 상태도 수정한다.
+    // 수정(PUT)에서 고른 한 벌의 보관 위치를 저장한다. null이면 지정 없음이다. 상태가 있으면 상태도 수정한다.
     int updateStorage(@Param("changes") Clothes changes);
+
+    // 이 옷과 같은 묶음의 모든 벌(지우지 않은 것, 등록 순).
+    List<Clothes> findGroupPieces(@Param("userId") long userId, @Param("clothesId") long clothesId);
+
+    // 같은 묶음 중 한 벌만 지운다(soft delete). 묶음 전체를 지우는 delete와 다르다.
+    int deletePiece(@Param("userId") long userId, @Param("clothesId") long clothesId);
+
+    // 한 벌의 보관 위치만 바꾼다. null이면 지정 없음이다.
+    int updateLocation(
+            @Param("userId") long userId,
+            @Param("clothesId") long clothesId,
+            @Param("storageLocationId") Long storageLocationId);
+
+    // 한 벌의 보관 상태만 바꾼다. 보관 위치는 건드리지 않는다.
+    int updateStatus(
+            @Param("userId") long userId,
+            @Param("clothesId") long clothesId,
+            @Param("storageStatus") StorageStatus storageStatus);
 
     // 같은 묶음에서 사진 경로가 일치하고 직접 수정하지 않은 옷에 AI 분류 결과를 반영한다.
     int updateClassification(Clothes clothes);

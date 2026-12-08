@@ -4,8 +4,10 @@ import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.net.URLConnection;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
@@ -21,6 +23,7 @@ import com.mailook.ai.classify.ClothesClassifier;
 import com.mailook.closet.dao.ClothesDao;
 import com.mailook.closet.dao.StorageLocationDao;
 import com.mailook.closet.dto.ClothesClassification;
+import com.mailook.closet.dto.ClothesPieceLocationRequest;
 import com.mailook.closet.entity.Clothes;
 import com.mailook.closet.enums.ClothesCategory;
 import com.mailook.closet.enums.OccasionTag;
@@ -104,6 +107,11 @@ public class ClothesService {
                 && PHOTO_KEY_SUFFIX.matcher(key.substring(prefix.length())).matches();
     }
 
+    // 이 옷과 같은 묶음의 모든 벌(등록 순). 상세 화면이 벌 수와 벌별 위치를 보여줄 때 쓴다.
+    public List<Clothes> findGroupPieces(long userId, long clothesId) {
+        return clothesDao.findGroupPieces(userId, clothesId);
+    }
+
     /** 이 옷 묶음의 상황 태그. */
     public List<OccasionTag> findTags(Clothes clothes) {
         long ownerId = clothes.getSameGroupId() == null ? clothes.getClothesId() : clothes.getSameGroupId();
@@ -115,7 +123,8 @@ public class ClothesService {
     @Transactional
     public Clothes updateClothes(long userId, long clothesId, Clothes changes, boolean hasClothesInfo,
             List<OccasionTag> tags, List<Long> pieceLocations,
-            ClothesClassification photoClassification, MultipartFile image) {
+            ClothesClassification photoClassification, MultipartFile image,
+            List<ClothesPieceLocationRequest> groupPieces, List<Long> removedPieceIds) {
         if (photoClassification != null) {
             try {
                 clothesClassifier.checkAndAdjust(photoClassification);
@@ -126,13 +135,11 @@ public class ClothesService {
         if (tags != null) {
             replaceTags(userId, clothesId, tags);
         }
-        // 태그, 벌 추가, 사진만 보낸 요청은 보관 위치를 바꾸지 않는다.
+        // 수정 화면은 보관 위치·상태를 늘 보낸다. 위치가 null이면 지정 없음으로 저장한다.
         if (!hasClothesInfo) {
-            if (changes.getStorageLocationId() != null || changes.getStorageStatus() != null) {
-                changes.setUserId(userId);
-                changes.setClothesId(clothesId);
-                updateClothesStorage(changes);
-            }
+            changes.setUserId(userId);
+            changes.setClothesId(clothesId);
+            updatePieceStorage(changes);
         } else {
             changes.setUserId(userId);
             changes.setClothesId(clothesId);
@@ -154,6 +161,13 @@ public class ClothesService {
             if (photoClassification != null) {
                 saveClassification(userId, clothesId, key, photoClassification);
             }
+        }
+        // 같은 묶음의 다른 벌 위치도 같은 트랜잭션에서 바꾼다. 새 벌을 붙이기 전에 해서 새 벌은 건드리지 않는다.
+        if (groupPieces != null) {
+            updateGroupPieceLocations(userId, clothesId, groupPieces);
+        }
+        if (removedPieceIds != null && !removedPieceIds.isEmpty()) {
+            removeGroupPieces(userId, clothesId, removedPieceIds);
         }
         if (pieceLocations != null) {
             copyClothes(userId, clothesId, pieceLocations);
@@ -182,15 +196,59 @@ public class ClothesService {
         }
     }
 
-    /** 요청에 포함된 보관 항목만 변경하고 수정된 옷 정보를 반환한다. */
-    @Transactional
-    public Clothes updateClothesStorage(Clothes changes) {
+    // 수정(PUT)에서 옷 정보 없이 온 요청의 보관 위치·상태를 고른 한 벌에 저장한다.
+    private void updatePieceStorage(Clothes changes) {
         validateStorageLocation(changes.getUserId(), changes.getStorageLocationId());
-        int updated = clothesDao.updateStorage(changes);
-        if (updated == 0) {
+        if (clothesDao.updateStorage(changes) == 0) {
             throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, null);
         }
-        return findOwned(changes.getUserId(), changes.getClothesId());
+    }
+
+    // 같은 묶음의 다른 벌 보관 위치를 바꾼다. 이 옷과 같은 묶음이 아닌 벌이면 404다.
+    @Transactional
+    public void updateGroupPieceLocations(long userId, long clothesId, List<ClothesPieceLocationRequest> groupPieces) {
+        Set<Long> groupIds = new HashSet<>();
+        for (Clothes piece : clothesDao.findGroupPieces(userId, clothesId)) {
+            groupIds.add(piece.getClothesId());
+        }
+        for (ClothesPieceLocationRequest piece : groupPieces) {
+            if (piece == null || piece.getClothesId() == null || !groupIds.contains(piece.getClothesId())) {
+                throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, null);
+            }
+            validateStorageLocation(userId, piece.getStorageLocationId());
+            clothesDao.updateLocation(userId, piece.getClothesId(), piece.getStorageLocationId());
+        }
+    }
+
+    // '몇 벌'을 줄일 때 같은 묶음의 벌을 한 벌씩 지운다(soft delete). 사진은 묶음이 같이 쓰므로 지우지 않는다.
+    // 지금 수정 중인 벌과 묶음의 처음 벌(태그가 붙은 대표)은 지울 수 없다.
+    private void removeGroupPieces(long userId, long clothesId, List<Long> removedPieceIds) {
+        List<Clothes> group = clothesDao.findGroupPieces(userId, clothesId);
+        Set<Long> groupIds = new HashSet<>();
+        for (Clothes piece : group) {
+            groupIds.add(piece.getClothesId());
+        }
+        Long rootId = group.isEmpty() ? null : group.getFirst().getClothesId();
+        for (Long pieceId : removedPieceIds) {
+            if (pieceId == null || !groupIds.contains(pieceId)) {
+                throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, null);
+            }
+            if (pieceId == clothesId || pieceId.equals(rootId)) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "이 벌은 여기서 뺄 수 없어요.", null);
+            }
+            if (clothesDao.deletePiece(userId, pieceId) == 0) {
+                throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, null);
+            }
+        }
+    }
+
+    // 옷 한 벌의 보관 상태만 바꾼다. 보관 위치는 그대로 둔다.
+    @Transactional
+    public Clothes updateStatus(long userId, long clothesId, StorageStatus storageStatus) {
+        if (clothesDao.updateStatus(userId, clothesId, storageStatus) == 0) {
+            throw new BusinessException(ErrorCode.CLOTHES_NOT_FOUND, null);
+        }
+        return findOwned(userId, clothesId);
     }
 
     // 같은 묶음에 벌을 추가한다. 위치 목록은 필수이고, null은 지정 없음이다.

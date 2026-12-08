@@ -20,4 +20,5 @@ public class ClothesListItem {
     private final String imageUrl; // 화면에서 사용할 사진 주소. 사진이 없으면 null
     private final StorageStatus storageStatus;
     private final String storageLocationName; // 보관 위치를 지정하지 않았으면 null
+    private final int pieceCount; // 같은 옷 묶음의 벌 수. 카드는 묶음을 한 장으로 보여주고 2벌 이상이면 벌 수를 표시한다.
 }
