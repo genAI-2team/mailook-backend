@@ -42,7 +42,7 @@ public class WarmthReferenceService {
 
     private static final String CSV_PATH = "warmth/garment-references.csv";
     private static final String DATASET = "garment-references";
-    private static final int TOP_K = 5;
+    private static final int TOP_K = 8;
 
     private final VectorStore vectorStore;
     private final JdbcTemplate jdbcTemplate;
@@ -156,6 +156,7 @@ public class WarmthReferenceService {
         try {
             List<WarmthReference> candidates = search(result);
             long searchedAt = System.nanoTime();
+            log.info("보온 근거 후보 {}", candidates.stream().map(WarmthReference::getReferenceId).toList());
             if (candidates.isEmpty()) {
                 log.info("보온 근거 없음: 검색 결과 0건. AI 추정 clo 유지 aiClo={}", result.getClo());
                 return;
@@ -183,7 +184,8 @@ public class WarmthReferenceService {
         }
     }
 
-    // 분류 결과로 근거 문서를 찾는다. 분류 필터 없이 전체에서 가까운 5건이다.
+    // 분류 결과로 근거 문서를 찾는다. 같은 분류(상의, 겉옷 ...) 안에서 가까운 8건이다.
+    // 분류를 거르지 않으면 '플리스 패딩'처럼 소재 단어에 끌려 다른 분류가 후보를 채우는 일이 있었다.
     public List<WarmthReference> search(ClothesClassification result) {
         String query = "%s. 분류 %s, 종류 %s, 소재 %s".formatted(
                 result.getName(), result.getCategory().name(), result.getSubType(),
@@ -191,7 +193,7 @@ public class WarmthReferenceService {
         List<Document> documents = vectorStore.similaritySearch(SearchRequest.builder()
                 .query(query)
                 .topK(TOP_K)
-                .filterExpression("dataset == '" + DATASET + "'")
+                .filterExpression("dataset == '" + DATASET + "' && category == '" + result.getCategory().name() + "'")
                 .build());
         if (documents == null) {
             return List.of();
@@ -286,7 +288,7 @@ public class WarmthReferenceService {
                 field.append(c);
             }
         }
-        if (field.length() > 0 || !row.isEmpty()) {
+        if (!field.isEmpty() || !row.isEmpty()) {
             row.add(field.toString());
             rows.add(row);
         }
