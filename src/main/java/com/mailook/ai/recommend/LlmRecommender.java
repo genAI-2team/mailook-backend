@@ -28,6 +28,8 @@ import com.mailook.recommend.dto.LayeringPair;
 import com.mailook.recommend.dto.RecommendationData;
 import com.mailook.recommend.dto.ValidatedOutfit;
 import com.mailook.warmth.dto.WarmthResult;
+import com.mailook.warmth.service.InnerClo;
+import com.mailook.wear.enums.InnerLevel;
 import com.mailook.weather.entity.WeatherSnapshot;
 
 @Component
@@ -69,8 +71,12 @@ public class LlmRecommender {
 
             previousWearClothesIds가 있으면 입는 옷의 구성이 이전 추천과 달라야 한다. BRING만 바꾸는 것은 재추천이 아니다.
 
+            내의는 옷장에 없고 사용자가 가진 단계 안에서 고른다. innerTopLevel·innerBottomLevel을 innerOptions 안에서 고른다.
+            고른 내의의 clo(innerClo)는 입는 옷 clo에 더해 계산된다. NONE이면 입지 않는다.
+            warmthStyle이 INNER_LAYER면 내의로 먼저 보온을 채우고, ANY면 겉옷과 내의 중 자연스러운 쪽을 고른다.
+
             JSON 객체 하나만 반환한다. 선택 이유는 다음 단계에서 작성하므로 여기서는 작성하지 않는다.
-            {"wearClothesIds":[1,2],"bringClothesIds":[],"layeringPairs":[]}
+            {"wearClothesIds":[1,2],"bringClothesIds":[],"layeringPairs":[],"innerTopLevel":"NONE","innerBottomLevel":"NONE"}
             layeringPairs가 있으면 {"innerClothesId":1,"outerClothesId":2} 형식을 사용한다.
             """;
 
@@ -83,6 +89,7 @@ public class LlmRecommender {
             전달된 날씨를 바탕으로 ‘추운 날씨’, ‘더운 날씨’, ‘따뜻한 날씨’, ‘선선함’, ‘강한 바람’처럼 단어로 설명한다.
             말줄임표로 내용을 생략하지 말고 완결된 문장으로 작성한다. explanationCorrection이 있으면 그 조건에 맞춰 다시 작성한다.
             레이어링을 선택했다면 어떤 옷을 안에 받쳐 입는지도 reason에 명시한다.
+            inner의 상의·하의 단계가 NONE이 아니면 어떤 내의(얇은/두꺼운 내의 상의·하의)를 안에 입는지 reason에 함께 말한다.
             실제 보온력이 필요 보온력과 차이가 나거나 indoorOk가 false이면 완벽히 적합하다고 단정하지 않는다.
             옷 이름에 없는 색상·핏, 입력에 없는 햇빛의 세기 등을 만들어내지 않는다.
             JSON 객체 하나만 반환한다.
@@ -101,8 +108,11 @@ public class LlmRecommender {
     // Rule이 마련한 후보에서 옷을 고른다. 검증과 보온 계산은 호출한 서비스가 이어서 한다.
     public OutfitSelection recommendOutfit(RecommendationData data, Situation situation,
             Map<Integer, WeatherSnapshot> snapshots, List<Long> previousWearClothesIds, String correction,
-            Map<Long, Integer> swappedOut) {
+            Map<Long, Integer> swappedOut, List<InnerLevel> innerTopOptions, List<InnerLevel> innerBottomOptions) {
         Map<String, Object> input = context(data, situation, snapshots);
+        input.put("innerOptions", Map.of("top", innerTopOptions, "bottom", innerBottomOptions));
+        input.put("innerClo", Map.of("THIN_TOP", InnerClo.THIN_TOP, "THICK_TOP", InnerClo.THICK_TOP,
+                "THIN_BOTTOM", InnerClo.THIN_BOTTOM, "THICK_BOTTOM", InnerClo.THICK_BOTTOM));
         input.put("candidates", data.getClothesByCategory().values().stream().flatMap(List::stream)
                 .map(item -> {
                     Map<String, Object> candidate = new LinkedHashMap<>();
@@ -130,13 +140,8 @@ public class LlmRecommender {
 
     // 검증한 옷과 서버 계산 결과만 보내, 같은 코디에 붙일 설명을 받는다.
     public OutfitExplanation explainOutfit(RecommendationData data, Situation situation,
-            Map<Integer, WeatherSnapshot> snapshots, ValidatedOutfit outfit, WarmthResult warmth) {
-        return explainOutfit(data, situation, snapshots, outfit, warmth, "");
-    }
-
-    public OutfitExplanation explainOutfit(RecommendationData data, Situation situation,
             Map<Integer, WeatherSnapshot> snapshots, ValidatedOutfit outfit, WarmthResult warmth,
-            String correction) {
+            InnerLevel innerTop, InnerLevel innerBottom, String correction) {
         Map<String, Object> input = context(data, situation, snapshots);
         input.put("wear", outfit.getWear().stream()
                 .map(item -> Map.of("clothesId", item.getClothesId(), "name", item.getName(),
@@ -148,16 +153,19 @@ public class LlmRecommender {
                 .toList());
         input.put("layeringPairs", outfit.getLayeringPairs());
         input.put("warmth", warmth);
+        input.put("inner", Map.of("top", innerTop, "bottom", innerBottom));
         input.put("explanationCorrection", correction);
         return call(EXPLANATION_INSTRUCTIONS, input, OutfitExplanation.class);
     }
 
     // 설명을 검증하고, 300자를 넘으면 다시 생성한다. 생성 실패 시 기본 안내를 사용한다.
     public OutfitExplanation explain(RecommendationData data, Situation situation,
-            Map<Integer, WeatherSnapshot> snapshots, ValidatedOutfit outfit, WarmthResult warmth) {
+            Map<Integer, WeatherSnapshot> snapshots, ValidatedOutfit outfit, WarmthResult warmth,
+            InnerLevel innerTop, InnerLevel innerBottom) {
         String correction = "";
         for (int attempt = 0; attempt < MAX_EXPLANATION_ATTEMPTS; attempt++) {
-            OutfitExplanation result = explainOnce(data, situation, snapshots, outfit, warmth, correction);
+            OutfitExplanation result = explainOnce(data, situation, snapshots, outfit, warmth,
+                    innerTop, innerBottom, correction);
             String reason = result.getReason().strip();
             if (reason.length() <= MAX_EXPLANATION_LENGTH) {
                 return new OutfitExplanation(reason);
@@ -167,26 +175,28 @@ public class LlmRecommender {
         }
         // 코디는 이미 검증·확정됐으므로 설명 길이 때문에 추천 전체를 실패시키지 않는다.
         log.warn("코디 설명이 {}회 모두 300자를 넘어 기본 안내를 사용합니다.", MAX_EXPLANATION_ATTEMPTS);
-        return defaultExplanation(outfit, warmth);
+        return defaultExplanation(outfit, warmth, innerTop, innerBottom);
     }
 
     private OutfitExplanation explainOnce(RecommendationData data, Situation situation,
             Map<Integer, WeatherSnapshot> snapshots, ValidatedOutfit outfit, WarmthResult warmth,
-            String correction) {
+            InnerLevel innerTop, InnerLevel innerBottom, String correction) {
         try {
-            OutfitExplanation result = explainOutfit(data, situation, snapshots, outfit, warmth, correction);
+            OutfitExplanation result = explainOutfit(data, situation, snapshots, outfit, warmth,
+                    innerTop, innerBottom, correction);
             if (result.getReason() == null || result.getReason().isBlank()) {
                 throw new IllegalArgumentException("코디 설명이 비어 있습니다.");
             }
             return result;
         } catch (BusinessException | IllegalArgumentException exception) {
             log.warn("코디 설명 생성 실패로 기본 안내를 사용합니다.");
-            return defaultExplanation(outfit, warmth);
+            return defaultExplanation(outfit, warmth, innerTop, innerBottom);
         }
     }
 
-    // LLM 설명을 받지 못했을 때의 기본 안내. 레이어링과 실내 적합 여부만 덧붙인다.
-    private OutfitExplanation defaultExplanation(ValidatedOutfit outfit, WarmthResult warmth) {
+    // LLM 설명을 받지 못했을 때의 기본 안내. 레이어링, 내의, 실내 적합 여부만 덧붙인다.
+    private OutfitExplanation defaultExplanation(ValidatedOutfit outfit, WarmthResult warmth,
+            InnerLevel innerTop, InnerLevel innerBottom) {
         String reason = "오늘 날씨를 기준으로 옷장에 있는 옷을 조합했어요.";
         Map<Long, String> names = outfit.getWear().stream()
                 .collect(Collectors.toMap(Clothes::getClothesId, Clothes::getName));
@@ -194,9 +204,22 @@ public class LlmRecommender {
             reason += " %s 안에 %s을(를) 받쳐 입어 주세요.".formatted(
                     names.get(pair.getOuterClothesId()), names.get(pair.getInnerClothesId()));
         }
+        String inner = innerText(innerTop, "상의", innerBottom, "하의");
+        if (!inner.isEmpty())
+            reason += " %s를 안에 입어 주세요.".formatted(inner);
         if (!warmth.isIndoorOk())
             reason += " 실내에서는 겉옷을 조절하며 몸의 느낌을 확인해 주세요.";
         return new OutfitExplanation(reason);
+    }
+
+    // "얇은 내의 상의와 두꺼운 내의 하의"처럼 입을 내의만 이어 붙인다. 둘 다 NONE이면 빈 문자열이다.
+    private String innerText(InnerLevel top, String topLabel, InnerLevel bottom, String bottomLabel) {
+        List<String> parts = new java.util.ArrayList<>();
+        if (top == InnerLevel.THIN || top == InnerLevel.THICK)
+            parts.add("%s 내의 %s".formatted(top == InnerLevel.THICK ? "두꺼운" : "얇은", topLabel));
+        if (bottom == InnerLevel.THIN || bottom == InnerLevel.THICK)
+            parts.add("%s 내의 %s".formatted(bottom == InnerLevel.THICK ? "두꺼운" : "얇은", bottomLabel));
+        return String.join("와 ", parts);
     }
 
     private Map<String, Object> context(RecommendationData data, Situation situation,

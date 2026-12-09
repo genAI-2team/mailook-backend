@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 import com.mailook.global.enums.Situation;
+import com.mailook.wear.enums.InnerLevel;
 
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -32,6 +33,10 @@ public class Recommendation {
 
     // 추천 당시 "오늘은 몸이 안 좋아요" 설정값
     private boolean unwell;
+
+    // 추천이 안내한 내의 상의·하의 단계. 보온 계산에 기준 clo로 더했고, "이걸로 입을게요"의 기본값이 된다
+    private InnerLevel innerTopLevel;
+    private InnerLevel innerBottomLevel;
 
     private LocalDateTime createdAt;
 }

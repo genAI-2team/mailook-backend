@@ -68,7 +68,11 @@ import com.mailook.recommend.enums.SeasonGroup;
 import com.mailook.recommend.dto.ValidatedOutfit;
 import com.mailook.user.entity.UserSetting;
 import com.mailook.user.service.UserSettingService;
+import com.mailook.user.enums.InnerOwnership;
+import com.mailook.user.enums.WarmthStyle;
 import com.mailook.warmth.dto.WarmthResult;
+import com.mailook.warmth.service.InnerClo;
+import com.mailook.wear.enums.InnerLevel;
 import com.mailook.warmth.service.WarmthCalculator;
 import com.mailook.wear.dto.WearRecordClothesItem;
 import com.mailook.wear.dto.WearRecordResponse;
@@ -173,9 +177,18 @@ public class RecommendationService {
         List<Long> clothesIds = swapped ? request.getClothesIds()
                 : recommendationDao.findItemsByRecommendationIdAndUserId(recommendationId, userId).stream()
                         .filter(item -> item.getRole() == ItemRole.WEAR).map(RecommendationItem::getClothesId).toList();
+        // 내의 단계를 보내지 않으면 추천이 안내한 단계를 그대로 기록한다(피드백의 clo 계산이 이 값을 쓴다).
+        InnerLevel innerTop = request == null || request.getInnerTopLevel() == null
+                ? orNone(recommendation.getInnerTopLevel()) : request.getInnerTopLevel();
+        InnerLevel innerBottom = request == null || request.getInnerBottomLevel() == null
+                ? orNone(recommendation.getInnerBottomLevel()) : request.getInnerBottomLevel();
         return wearRecordService.saveFromRecommendation(userId, recommendationId, recommendation.getSituation(),
-                clothesIds, request == null ? null : request.getInnerTopLevel(),
-                request == null ? null : request.getInnerBottomLevel());
+                clothesIds, innerTop, innerBottom);
+    }
+
+    // 내의 컬럼을 넣기 전에 만든 추천은 값이 없으므로 입지 않음으로 본다.
+    private static InnerLevel orNone(InnerLevel level) {
+        return level == null ? InnerLevel.NONE : level;
     }
 
     // 바꾸기(REQ-411). 추천의 입는 옷 한 자리에 대신 입을 수 있는 옷을 보온력이 원래 옷과 가까운 순으로 돌려준다.
@@ -261,7 +274,8 @@ public class RecommendationService {
         CompletableFuture<SuggestedItems> suggestionsFuture = CompletableFuture
                 .supplyAsync(() -> bringItemService.recommendSuggestedItems(userId, bringItemData));
         OutfitExplanation explanation = llmRecommender.explain(context.getData(), context.getSituation(),
-                context.getSnapshots(), selected.getOutfit(), selected.getWarmth());
+                context.getSnapshots(), selected.getOutfit(), selected.getWarmth(),
+                selected.getInnerTopLevel(), selected.getInnerBottomLevel());
         SuggestedItems suggestions = suggestionsFuture.join();
 
         // 날씨와 LLM 처리가 끝난 뒤, 추천·옷·날씨 연결 정보만 한 번에 저장한다.
@@ -295,6 +309,9 @@ public class RecommendationService {
         private final List<Double> indoorTemps;
         // 묶음 ID별 바꾸기로 빠진 횟수
         private final Map<Long, Integer> swappedOut;
+        // 고를 수 있는 내의 상의·하의 단계
+        private final List<InnerLevel> innerTopOptions;
+        private final List<InnerLevel> innerBottomOptions;
     }
 
     private RecommendationContext collectContext(Long userId, RecommendationOptions options) {
@@ -358,7 +375,25 @@ public class RecommendationService {
                     layeringWeather(data), pairs -> ruleRecommender.validateLayeringPairs(layeringClothes, pairs));
             data = data.withLayeringPairs(layeringPairs);
         }
-        return new RecommendationContext(data, situation, snapshots, indoorTemps, swappedOutCounts(userId, clothes));
+        SeasonGroup season = data.getMomentSeasons().isEmpty() ? null : data.getMomentSeasons().getFirst().getSeasonGroup();
+        WarmthStyle style = settings == null ? null : settings.getWarmthStyle();
+        return new RecommendationContext(data, situation, snapshots, indoorTemps, swappedOutCounts(userId, clothes),
+                innerOptions(settings == null ? null : settings.getInnerTop(), style, season),
+                innerOptions(settings == null ? null : settings.getInnerBottom(), style, season));
+    }
+
+    // 고를 수 있는 내의 단계. 가진 내의(기본 설정) 안에서만 고르고, 봄·여름 기준이거나 겉옷을 두껍게 입는 편이면 입지 않는다.
+    // 안에 껴입는 편이면 가진 단계 중에서 고르고(내의 먼저), 상관없음이면 입지 않음도 후보에 둔다.
+    private List<InnerLevel> innerOptions(InnerOwnership owned, WarmthStyle style, SeasonGroup season) {
+        if (season != SeasonGroup.AUTUMN_WINTER || style == WarmthStyle.OUTER_LAYER
+                || owned == null || owned == InnerOwnership.NONE) {
+            return List.of(InnerLevel.NONE);
+        }
+        List<InnerLevel> levels = new ArrayList<>();
+        if (style != WarmthStyle.INNER_LAYER) levels.add(InnerLevel.NONE);
+        if (owned == InnerOwnership.THIN || owned == InnerOwnership.BOTH) levels.add(InnerLevel.THIN);
+        if (owned == InnerOwnership.THICK || owned == InnerOwnership.BOTH) levels.add(InnerLevel.THICK);
+        return List.copyOf(levels);
     }
 
     // 바꾸기로 빠진 횟수(묶음 ID별). 승낙한 추천의 입는 옷(WEAR) 중 실제 착용 기록에 없던 옷을 센다.
@@ -455,6 +490,8 @@ public class RecommendationService {
     private static class CalculatedOutfit {
         private final ValidatedOutfit outfit;
         private final WarmthResult warmth;
+        private final InnerLevel innerTopLevel;
+        private final InnerLevel innerBottomLevel;
     }
 
     private CalculatedOutfit selectOutfit(RecommendationContext context, List<Long> previousWearIds) {
@@ -471,20 +508,27 @@ public class RecommendationService {
         }).collect(Collectors.toSet());
         Comparator<CalculatedOutfit> suitability = Comparator.comparingDouble(this::warmthDifference)
                 .thenComparing(candidate -> !candidate.getWarmth().isIndoorOk());
+        // 일반 코디는 고를 수 있는 내의 단계 조합까지 모두 계산해 가장 잘 맞는 것을 고른다.
         CalculatedOutfit fallback = ruleRecommender.ordinaryOutfits(context.getData())
                 .filter(outfit -> differsFrom(outfit, previous))
-                .map(outfit -> calculate(context, outfit)).min(suitability).orElse(null);
+                .flatMap(outfit -> context.getInnerTopOptions().stream()
+                        .flatMap(top -> context.getInnerBottomOptions().stream()
+                                .map(bottom -> calculate(context, outfit, top, bottom))))
+                .min(suitability).orElse(null);
         String correction = "";
         for (int attempt = 0; attempt < MAX_OUTFIT_ATTEMPTS; attempt++) {
             try {
                 OutfitSelection proposed = llmRecommender.recommendOutfit(context.getData(), context.getSituation(),
-                        context.getSnapshots(), previousWearIds, correction, context.getSwappedOut());
+                        context.getSnapshots(), previousWearIds, correction, context.getSwappedOut(),
+                        context.getInnerTopOptions(), context.getInnerBottomOptions());
+                InnerLevel innerTop = innerChoice(proposed.getInnerTopLevel(), context.getInnerTopOptions(), "상의");
+                InnerLevel innerBottom = innerChoice(proposed.getInnerBottomLevel(), context.getInnerBottomOptions(), "하의");
                 ValidatedOutfit outfit = ruleRecommender.validateOutfit(context.getData(), proposed.getWearClothesIds(),
                         proposed.getBringClothesIds(), proposed.getLayeringPairs());
                 if (!differsFrom(outfit, previous)) {
                     throw new IllegalArgumentException("이전 추천과 입는 옷이 같습니다. 다른 구성을 선택하세요.");
                 }
-                CalculatedOutfit calculated = calculate(context, outfit);
+                CalculatedOutfit calculated = calculate(context, outfit, innerTop, innerBottom);
                 // 가장 잘 맞는 일반 코디와 같은 계산으로 비교해, 따뜻한 정도 1단계 안이면 채택한다.
                 // 차이는 절댓값이라 더 따뜻한 쪽(+1단계)과 덜 따뜻한 쪽(-1단계) 모두 해당한다.
                 if (fallback == null || isWithinStep(calculated, fallback)) {
@@ -513,6 +557,15 @@ public class RecommendationService {
         }
         throw new BusinessException(ErrorCode.CONFLICT,
                 previous.isEmpty() ? "추천할 상의·하의 또는 원피스가 부족합니다." : "다른 코디를 만들 수 있는 옷이 부족합니다.", null);
+    }
+
+    // LLM이 고른 내의 단계를 확인한다. 비어 있으면 입지 않음, 후보에 없으면 다시 고르게 한다.
+    private InnerLevel innerChoice(InnerLevel chosen, List<InnerLevel> options, String part) {
+        InnerLevel level = chosen == null ? InnerLevel.NONE : chosen;
+        if (!options.contains(level)) {
+            throw new IllegalArgumentException("내의 %s 단계는 innerOptions %s 안에서 고르세요.".formatted(part, options));
+        }
+        return level;
     }
 
     // 가장 잘 맞는 조합보다 보온 차이가 1단계 넘게 크지 않은지. 실내 적합은 가장 잘 맞는 조합이 실내에 맞을 때만 따진다.
@@ -547,18 +600,22 @@ public class RecommendationService {
         return item.getSameGroupId() == null ? item.getClothesId() : item.getSameGroupId();
     }
 
-    private CalculatedOutfit calculate(RecommendationContext context, ValidatedOutfit outfit) {
-        List<Double> wearClos = outfit.getWear().stream().map(item -> item.getClo().doubleValue()).toList();
-        List<Double> innerClos = outfit.getWear().stream()
+    // 내의 단계의 기준 clo를 입는 옷과 아우터·액세서리를 뺀 목록 양쪽에 더한다. 피드백·체질 정리와 같은 상수(InnerClo)다.
+    private CalculatedOutfit calculate(RecommendationContext context, ValidatedOutfit outfit,
+            InnerLevel innerTop, InnerLevel innerBottom) {
+        List<Double> wearClos = new ArrayList<>(outfit.getWear().stream().map(item -> item.getClo().doubleValue()).toList());
+        List<Double> innerClos = new ArrayList<>(outfit.getWear().stream()
                 .filter(item -> item.getCategory() != ClothesCategory.OUTER
                         && item.getCategory() != ClothesCategory.ACCESSORY)
-                .map(item -> item.getClo().doubleValue()).toList();
+                .map(item -> item.getClo().doubleValue()).toList());
+        InnerClo.append(wearClos, innerTop, innerBottom);
+        InnerClo.append(innerClos, innerTop, innerBottom);
         RecommendationData data = context.getData();
         WarmthResult warmth = warmthCalculator.calcOutfitWarmth(wearClos, innerClos, data.getMoments(),
                 context.getIndoorTemps(), data.getPreference().getColdOffset(), data.getPreference().getHeatOffset(), data.isUnwell());
         int decidingSeq = data.getTemperatureSelection().getCandidates().getFirst().getSeq();
         warmth.getMoments().forEach(moment -> moment.setDeciding(moment.getSeq() == decidingSeq));
-        return new CalculatedOutfit(outfit, warmth);
+        return new CalculatedOutfit(outfit, warmth, innerTop, innerBottom);
     }
 
     private double warmthDifference(CalculatedOutfit calculated) {
@@ -582,6 +639,8 @@ public class RecommendationService {
         recommendation.setSituation(context.getSituation());
         recommendation.setUnwell(context.getData().isUnwell());
         recommendation.setReason(explanation.getReason());
+        recommendation.setInnerTopLevel(selected.getInnerTopLevel());
+        recommendation.setInnerBottomLevel(selected.getInnerBottomLevel());
         requireInserted(recommendationDao.insertRecommendation(recommendation));
         if (recommendation.getRecommendationId() == null) throw new IllegalStateException("추천 저장 ID가 없습니다.");
         for (Clothes item : selected.getOutfit().getWear()) {
@@ -645,7 +704,9 @@ public class RecommendationService {
                     storageNames.getOrDefault(clothes.getStorageLocationId(), "지정 없음")));
         }
         return new RecommendationView(recommendation.getRecommendationId(), recommendation.getRecommendDate(),
-                recommendation.getSituation(), recommendation.isUnwell(), recommendation.getReason(),
+                recommendation.getSituation(), recommendation.isUnwell(),
+                orNone(recommendation.getInnerTopLevel()), orNone(recommendation.getInnerBottomLevel()),
+                recommendation.getReason(),
                 recommendation.getCreatedAt(), List.copyOf(items), recommendationDao
                         .findWeathersByRecommendationIdAndUserId(recommendation.getRecommendationId(), userId));
     }
