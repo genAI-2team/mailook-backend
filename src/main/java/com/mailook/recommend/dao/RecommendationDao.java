@@ -28,6 +28,9 @@ public interface RecommendationDao {
         
         int insertRecommendationItem(RecommendationItem item);
 
+        int insertSuggestedItem(@Param("userId") Long userId, @Param("recommendationId") Long recommendationId,
+                        @Param("clothesId") Long clothesId, @Param("reason") String reason);
+
         List<RecommendationItem> findItemsByRecommendationIdAndUserId(
                         @Param("recommendationId") Long recommendationId, @Param("userId") Long userId);
 

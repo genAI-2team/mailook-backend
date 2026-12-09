@@ -44,6 +44,18 @@
         VALUES (#{recommendationId}, #{clothesId}, #{role}, #{reason})
     </insert>
 
+    <!-- 기존 역할은 유지한다. 삭제된 옷·다른 사용자의 추천/옷은 저장하지 않는다. -->
+    <insert id="insertSuggestedItem">
+        INSERT INTO recommendation_items (recommendation_id, clothes_id, role, reason)
+        SELECT r.recommendation_id, c.clothes_id, 'BRING', #{reason}
+        FROM recommendations r
+        JOIN clothes c ON c.user_id = r.user_id
+        WHERE r.recommendation_id = #{recommendationId} AND r.user_id = #{userId}
+          AND c.clothes_id = #{clothesId} AND c.deleted_at IS NULL
+          AND c.category IN ('OUTER', 'CARRY_ITEM', 'ACCESSORY')
+        ON CONFLICT (recommendation_id, clothes_id) DO NOTHING
+    </insert>
+
     <select id="findItemsByRecommendationIdAndUserId" resultMap="itemMap">
         SELECT i.recommendation_id, i.clothes_id, i.role, i.reason
         FROM recommendation_items i

@@ -276,6 +276,22 @@
           AND COALESCE(c.same_group_id, c.clothes_id) = COALESCE(selected.same_group_id, selected.clothes_id)
           AND c.deleted_at IS NULL
     </update>
+    <!-- 묶음의 기준 ID와 총 보유 벌수를 ClothesQuantity에 담는다. -->
+    <resultMap id="clothesQuantity" type="com.mailook.closet.dao.ClothesDao$ClothesQuantity">
+        <constructor>
+            <arg column="representative_id" javaType="java.lang.Long"/>
+            <arg column="quantity" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <!-- 보관 상태별 목록 대표가 달라도 연결할 수 있도록 묶음의 기준 ID를 반환한다. -->
+    <select id="countByClothesId" resultMap="clothesQuantity">
+        SELECT COALESCE(same_group_id, clothes_id) AS representative_id, COUNT(*) AS quantity
+        FROM clothes
+        WHERE user_id = #{userId}
+          AND deleted_at IS NULL
+        GROUP BY COALESCE(same_group_id, clothes_id)
+    </select>
 
     <!-- 보관 위치 한 곳의 활성 옷 벌 수. 위치가 없으면 지정 없음을 센다. -->
     <select id="countAtLocation" resultType="long">
