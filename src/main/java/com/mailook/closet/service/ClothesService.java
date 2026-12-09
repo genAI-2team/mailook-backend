@@ -336,7 +336,7 @@ public class ClothesService {
         clothes.setClo(result.getClo());
         clothes.setNeckCover(result.isNeckCover());
         clothes.setLayerable(result.isLayerable());
-        clothes.setWinterItem(result.getWinterItem());
+        clothes.setSeasonUse(result.getSeasonUse());
         clothes.setBreathability(result.getBreathability());
         return clothesDao.updateClassification(clothes);
     }
@@ -453,7 +453,7 @@ public class ClothesService {
             row.setBreathability(template.getBreathability());
             row.setNeckCover(template.isNeckCover());
             row.setLayerable(template.isLayerable());
-            row.setWinterItem(template.getWinterItem());
+            row.setSeasonUse(template.getSeasonUse());
             row.setStorageStatus(template.getStorageStatus());
             row.setImageUrl(template.getImageUrl());
             row.setUserEdited(template.isUserEdited());

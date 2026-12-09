@@ -39,6 +39,7 @@ import com.mailook.closet.entity.StorageLocation;
 import com.mailook.closet.enums.ClothesCategory;
 import com.mailook.closet.enums.Material;
 import com.mailook.closet.enums.OccasionTag;
+import com.mailook.closet.enums.SeasonUse;
 import com.mailook.closet.enums.StorageStatus;
 import com.mailook.closet.service.ClothesService;
 import com.mailook.closet.service.StorageLocationService;
@@ -96,7 +97,7 @@ public class ClothesController {
                     item.getName(),
                     item.getCategory(),
                     item.getClo(),
-                    item.getWinterItem(),
+                    item.getSeasonUse(),
                     imageUrl,
                     item.getStorageStatus(),
                     locationNames.get(item.getStorageLocationId()),
@@ -132,7 +133,7 @@ public class ClothesController {
         clothes.setUserId(userId);
         fillClothesInfo(clothes, request.getName(), request.getCategory(), request.getSubType(),
                 request.getMaterial(), request.getClo(), request.getBreathability(),
-                request.isNeckCover(), request.isLayerable(), request.getWinterItem());
+                request.isNeckCover(), request.isLayerable(), request.getSeasonUse());
         clothes.setStorageLocationId(request.getStorageLocationId());
         clothes.setStorageStatus(request.getStorageStatus());
         clothes.setUserEdited(request.isUserEdited());
@@ -193,7 +194,7 @@ public class ClothesController {
         boolean hasClothesInfo = request.getName() != null || request.getCategory() != null
                 || request.getSubType() != null || request.getMaterial() != null || request.getClo() != null
                 || request.getBreathability() != null || request.getNeckCover() != null
-                || request.getLayerable() != null || request.getWinterItem() != null;
+                || request.getLayerable() != null || request.getSeasonUse() != null;
         if (request.getPhotoClassification() != null && (image == null || hasClothesInfo)) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "새 사진과 분류 결과를 함께 보내 주세요.", null);
         }
@@ -201,7 +202,7 @@ public class ClothesController {
         if (hasClothesInfo) {
             fillClothesInfo(changes, request.getName(), request.getCategory(), request.getSubType(),
                     request.getMaterial(), request.getClo(), request.getBreathability(),
-                    request.getNeckCover(), request.getLayerable(), request.getWinterItem());
+                    request.getNeckCover(), request.getLayerable(), request.getSeasonUse());
         }
         changes.setStorageLocationId(request.getStorageLocationId());
         changes.setStorageStatus(request.getStorageStatus());
@@ -214,7 +215,7 @@ public class ClothesController {
     // 등록과 수정이 같은 기준으로 이름, 분류, 보온력, 통풍을 확인한다.
     private void fillClothesInfo(Clothes clothes, String rawName, ClothesCategory category, String rawSubType,
             Material material, BigDecimal clo, Integer breathability, Boolean neckCover, Boolean layerable,
-            Boolean winterItem) {
+            SeasonUse seasonUse) {
         String name = rawName == null ? "" : rawName.strip();
         String subType = rawSubType == null ? "" : rawSubType.strip();
         boolean carry = category == ClothesCategory.CARRY_ITEM;
@@ -235,10 +236,10 @@ public class ClothesController {
         clothes.setBreathability(carry ? null : breathability);
         clothes.setNeckCover(upperBody && Boolean.TRUE.equals(neckCover));
         clothes.setLayerable(upperBody && Boolean.TRUE.equals(layerable));
-        // 방한용 여부는 액세서리·양말·신발만 저장한다. 값이 없으면 일반(false)으로 본다.
+        // 계절 용도는 액세서리·양말·신발만 저장한다. 값이 없으면 일반(NORMAL)으로 본다.
         boolean partial = category == ClothesCategory.ACCESSORY || category == ClothesCategory.SOCKS
                 || category == ClothesCategory.SHOES;
-        clothes.setWinterItem(partial ? Boolean.TRUE.equals(winterItem) : null);
+        clothes.setSeasonUse(partial ? (seasonUse == null ? SeasonUse.NORMAL : seasonUse) : null);
     }
 
     private List<Long> pieceLocations(List<ClothesPieceCreateRequest> pieces) {
@@ -277,7 +278,7 @@ public class ClothesController {
                 clothes.getClo(),
                 clothes.isNeckCover(),
                 clothes.isLayerable(),
-                clothes.getWinterItem(),
+                clothes.getSeasonUse(),
                 clothes.getBreathability(),
                 location == null ? null : location.getStorageLocationId(),
                 location == null ? null : location.getName(),

@@ -13,7 +13,7 @@
         <result property="clo" column="clo"/>
         <result property="neckCover" column="neck_cover"/>
         <result property="layerable" column="layerable"/>
-        <result property="winterItem" column="winter_item"/>
+        <result property="seasonUse" column="season_use"/>
         <result property="breathability" column="breathability"/>
         <result property="storageStatus" column="storage_status"/>
         <result property="imageUrl" column="image_url"/>
@@ -33,7 +33,7 @@
          묶음의 처음 등록 순(묶음 id)으로 정렬해 벌을 늘려도 목록 순서가 바뀌지 않게 한다. -->
     <select id="findAllByUserId" resultMap="clothesWithCount">
         SELECT c.clothes_id, c.user_id, c.storage_location_id, c.name,
-               c.category, c.sub_type, c.material, c.clo, c.neck_cover, c.layerable, c.winter_item,
+               c.category, c.sub_type, c.material, c.clo, c.neck_cover, c.layerable, c.season_use,
                c.breathability, c.storage_status, c.image_url,
                c.user_edited, c.same_group_id, c.deleted_at, c.created_at, c.updated_at,
                c.piece_count
@@ -42,7 +42,7 @@
                  상태 필터가 있으면 그 상태의 벌만 센다. -->
             SELECT DISTINCT ON (COALESCE(same_group_id, clothes_id))
                    clothes_id, user_id, storage_location_id, name, category,
-                   sub_type, material, clo, neck_cover, layerable, winter_item, breathability,
+                   sub_type, material, clo, neck_cover, layerable, season_use, breathability,
                    storage_status, image_url, user_edited, same_group_id,
                    deleted_at, created_at, updated_at,
                    COUNT(*) OVER (PARTITION BY COALESCE(same_group_id, clothes_id)) AS piece_count
@@ -137,11 +137,11 @@
 
         INSERT INTO clothes (
             clothes_id, user_id, storage_location_id, name, category,
-            sub_type, material, clo, neck_cover, layerable, winter_item, breathability,
+            sub_type, material, clo, neck_cover, layerable, season_use, breathability,
             storage_status, image_url, user_edited, same_group_id
         ) VALUES (
             #{clothesId}, #{userId}, #{storageLocationId}, #{name}, #{category},
-            #{subType}, #{material}, #{clo}, #{neckCover}, #{layerable}, #{winterItem,jdbcType=BOOLEAN}, #{breathability},
+            #{subType}, #{material}, #{clo}, #{neckCover}, #{layerable}, #{seasonUse,jdbcType=VARCHAR}, #{breathability},
             COALESCE(#{storageStatus,jdbcType=VARCHAR}, 'AVAILABLE'),
             #{imageUrl}, #{userEdited},
             COALESCE(#{sameGroupId,jdbcType=BIGINT}, CAST(#{clothesId} AS BIGINT))
@@ -159,7 +159,7 @@
             breathability = #{changes.breathability,jdbcType=SMALLINT},
             neck_cover = #{changes.neckCover},
             layerable = #{changes.layerable},
-            winter_item = #{changes.winterItem,jdbcType=BOOLEAN},
+            season_use = #{changes.seasonUse,jdbcType=VARCHAR},
             user_edited = c.user_edited OR ROW(c.name, c.category, c.sub_type, c.material, c.clo, c.breathability, c.neck_cover, c.layerable)
                 IS DISTINCT FROM ROW(#{changes.name}, #{changes.category}, #{changes.subType},
                     #{changes.material}, #{changes.clo,jdbcType=NUMERIC},
@@ -250,7 +250,7 @@
             clo = #{clo,jdbcType=NUMERIC},
             neck_cover = #{neckCover},
             layerable = #{layerable},
-            winter_item = #{winterItem,jdbcType=BOOLEAN},
+            season_use = #{seasonUse,jdbcType=VARCHAR},
             breathability = #{breathability,jdbcType=SMALLINT},
             updated_at = CURRENT_TIMESTAMP
         FROM clothes selected

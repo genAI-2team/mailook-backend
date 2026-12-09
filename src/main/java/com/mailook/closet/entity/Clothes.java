@@ -5,6 +5,7 @@ import java.util.Date;
 
 import com.mailook.closet.enums.ClothesCategory;
 import com.mailook.closet.enums.Material;
+import com.mailook.closet.enums.SeasonUse;
 import com.mailook.closet.enums.StorageStatus;
 
 import lombok.AllArgsConstructor;
@@ -37,7 +38,7 @@ public class Clothes {
 
     // 안에 다른 상의를 받쳐 입을 수도 있는 상의·원피스. 그 외에는 false
     private boolean layerable;
-    private Boolean winterItem; // 방한용 여부. ACCESSORY·SOCKS·SHOES만 값이 있고 나머지는 null
+    private SeasonUse seasonUse; // 계절 용도(일반/방한용/여름용). ACCESSORY·SOCKS·SHOES만 값이 있고 나머지는 null
 
     // 통풍 정도(1~3). CARRY_ITEM은 null
     private Integer breathability;

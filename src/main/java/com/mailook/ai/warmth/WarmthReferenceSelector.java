@@ -46,8 +46,8 @@ public class WarmthReferenceSelector {
             6. 팀 추정(priority 4)은 표준 표와 국내 실측에 없는 옷을 위해 팀이 정한 값이다.
                분류한 옷이 priority 1·2 근거 설명과는 다르고 팀 추정 근거 설명과 맞으면, 2번보다 먼저 그것을 고른다.
                예: 기모 타이즈는 기모 타이즈, 털·패딩 부츠는 털·패딩 부츠, 야구모자는 캡, 실크 스카프는 얇은 스카프를 고른다.
-            7. 양말·신발·액세서리는 방한용 여부를 함께 준다. 방한용이면 같은 종류 중 방한용 근거(더 따뜻한 쪽),
-               방한용이 아니면 일반 근거(덜 따뜻한 쪽)를 고른다. 이 규칙은 2번(priority 1 우선)보다 먼저 적용한다.
+            7. 양말·신발·액세서리는 계절 용도(방한용·여름용·일반)를 함께 준다. 방한용이면 같은 종류 중 방한용 근거(더 따뜻한 쪽),
+               여름용이나 일반이면 일반 근거(덜 따뜻한 쪽)를 고른다. 이 규칙은 2번(priority 1 우선)보다 먼저 적용한다.
                예: 방한용 스타킹·타이즈는 기모 타이즈, 방한용이 아닌 스타킹은 얇은 스타킹을 고른다.
 
             종류 자체가 다른 근거뿐이면 referenceId에 NONE을 반환한다.
@@ -92,7 +92,7 @@ public class WarmthReferenceSelector {
                 .append("종류: ").append(clothes.getSubType()).append('\n')
                 .append("소재: ").append(clothes.getMaterial()).append('\n')
                 .append("목을 덮음: ").append(clothes.isNeckCover()).append('\n')
-                .append("방한용: ").append(clothes.getWinterItem() == null ? "해당 없음" : clothes.getWinterItem()).append("\n\n")
+                .append("계절 용도: ").append(seasonLabel(clothes)).append("\n\n")
                 .append("[근거 후보]\n");
         for (WarmthReference candidate : candidates) {
             text.append("- referenceId: ").append(candidate.getReferenceId())
@@ -103,5 +103,16 @@ public class WarmthReferenceSelector {
                     .append('\n');
         }
         return text.toString();
+    }
+
+    private static String seasonLabel(ClothesClassification clothes) {
+        if (clothes.getSeasonUse() == null) {
+            return "해당 없음";
+        }
+        return switch (clothes.getSeasonUse()) {
+            case WINTER -> "방한용";
+            case SUMMER -> "여름용";
+            case NORMAL -> "일반";
+        };
     }
 }

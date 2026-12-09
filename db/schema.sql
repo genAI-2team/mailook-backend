@@ -108,7 +108,7 @@ CREATE TABLE clothes (
                          clo NUMERIC(3,2),  -- 보온력 (ISO 9920). 화면 단계 = round(clo / 0.08), 변환은 화면. CARRY_ITEM 만 null
                          neck_cover BOOLEAN NOT NULL DEFAULT FALSE,  -- 목 부분: false 드러남 / true 덮여짐. TOP과 ONE_PIECE만 의미
                          layerable BOOLEAN NOT NULL DEFAULT FALSE,  -- 소매가 없거나 끈으로 된 상의·원피스. 안에 다른 상의를 받쳐 입을 수도 있다. TOP과 ONE_PIECE만 true
-                         winter_item BOOLEAN,  -- 방한용 여부: true 방한용 / false 일반. ACCESSORY·SOCKS·SHOES만 값이 있고 나머지는 null
+                         season_use VARCHAR(10) CHECK (season_use IN ('NORMAL', 'WINTER', 'SUMMER')),  -- 계절 용도: NORMAL 일반 / WINTER 방한용 / SUMMER 여름용. ACCESSORY·SOCKS·SHOES만 값이 있고 나머지는 null
                          breathability SMALLINT,  -- 통풍 1~3. CARRY_ITEM 만 null
                          storage_status VARCHAR(30) NOT NULL DEFAULT 'AVAILABLE' CHECK (storage_status IN ('AVAILABLE', 'STORED')),  -- AVAILABLE 꺼내 둠 / STORED 보관 중 (계절 지나 넣어 둠)
                          image_url VARCHAR(500) NOT NULL,  -- 올린 사진 저장소 경로
@@ -381,7 +381,7 @@ COMMENT ON COLUMN clothes.storage_location_id IS '비어 있으면 "지정 없�
 COMMENT ON COLUMN clothes.sub_type IS '목록 값 또는 직접 입력(기타·소지품)';
 COMMENT ON COLUMN clothes.clo IS '보온력 (ISO 9920 단위, 옷마다 약 0.03~0.8). AI가 종류별 기준표에서 고르고 소재·두께로 조정. 화면의 따뜻한 정도 10단계 = round(clo / 0.08)이고 0 이하는 1 (변환은 화면에서), 사용자가 10칸에서 고치면 화면이 clo = 단계 x 0.08 로 바꿔 보냄. API 는 clo 만 주고받음. CARRY_ITEM 만 null (목도리·장갑 같은 ACCESSORY 는 값 있음)';
 COMMENT ON COLUMN clothes.neck_cover IS '목 부분: false 드러남 / true 덮여짐. TOP과 ONE_PIECE만 의미, 나머지 종류는 항상 false';
-COMMENT ON COLUMN clothes.winter_item IS '방한용 여부: true 방한용 / false 일반. 소품·양말·신발은 clo가 작아 따뜻한 정도 대신 이 값으로 보여준다. ACCESSORY·SOCKS·SHOES만 값이 있고 나머지는 null';
+COMMENT ON COLUMN clothes.season_use IS '계절 용도: NORMAL 일반 / WINTER 방한용 / SUMMER 여름용. 소품·양말·신발은 clo가 작아 따뜻한 정도 대신 이 값으로 보여준다. 여름용은 일반과 같은 clo를 쓰고 추천이 더운 날 참고한다. ACCESSORY·SOCKS·SHOES만 값이 있고 나머지는 null';
 COMMENT ON COLUMN clothes.layerable IS '소매가 없거나 끈으로 된 상의·원피스. 안에 다른 상의를 받쳐 입을 수도 있고 단독으로도 입는다. TOP과 ONE_PIECE만 true. 멜빵처럼 겹쳐 입는 게 필수인 옷은 해당하지 않는다';
 COMMENT ON COLUMN clothes.breathability IS '통풍 1~3 (소재 보고 AI가 채움). CARRY_ITEM 만 null';
 COMMENT ON COLUMN clothes.image_url IS '사용자가 올린 사진의 저장소 경로 (쇼핑몰 사진도 저장해서 올림)';
