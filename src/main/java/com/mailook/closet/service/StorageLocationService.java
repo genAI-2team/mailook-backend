@@ -43,10 +43,6 @@ public class StorageLocationService {
         return location;
     }
 
-    public long countClothes(long userId, Long storageLocationId) {
-        return storageDao.countClothesAtLocation(userId, storageLocationId);
-    }
-
     public StorageLocation find(long userId, Long storageLocationId) {
         if (storageLocationId == null) {
             return null;

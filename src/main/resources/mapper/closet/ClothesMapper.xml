@@ -276,4 +276,20 @@
           AND COALESCE(c.same_group_id, c.clothes_id) = COALESCE(selected.same_group_id, selected.clothes_id)
           AND c.deleted_at IS NULL
     </update>
+
+    <!-- 보관 위치 한 곳의 활성 옷 벌 수. 위치가 없으면 지정 없음을 센다. -->
+    <select id="countAtLocation" resultType="long">
+        SELECT COUNT(*)
+        FROM clothes
+        WHERE user_id = #{userId}
+          AND deleted_at IS NULL
+        <choose>
+            <when test="storageLocationId == null">
+                AND storage_location_id IS NULL
+            </when>
+            <otherwise>
+                AND storage_location_id = #{storageLocationId}
+            </otherwise>
+        </choose>
+    </select>
 </mapper>
