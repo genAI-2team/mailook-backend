@@ -79,12 +79,6 @@ public interface ClothesDao {
     // 선택한 옷과 같은 묶음의 활성 옷에 삭제 시각을 기록한다.
     int delete(@Param("userId") long userId, @Param("clothesId") long clothesId);
 
-    // 삭제되지 않은 동일 옷 묶음별 총 보유 벌수를 조회한다. 보관 상태는 제한하지 않는다.
-    List<ClothesQuantity> countByClothesId(@Param("userId") Long userId);
-
-    // representativeId는 묶음의 기준 ID(sameGroupId, 없으면 clothesId)다.
-    record ClothesQuantity(Long representativeId, long quantity) {
-    }
     // 보관 위치 한 곳의 활성 옷 벌 수. 위치 id가 null이면 지정 없음을 센다.
     long countAtLocation(@Param("userId") long userId, @Param("storageLocationId") Long storageLocationId);
 

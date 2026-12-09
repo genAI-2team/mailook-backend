@@ -1,5 +1,6 @@
 package com.mailook.recommend.service;
 
+import com.mailook.recommend.dto.TemperatureSelection;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -12,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 
 import org.slf4j.Logger;
@@ -20,16 +22,20 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+
 import com.mailook.ai.recommend.LlmRecommender;
-import com.mailook.ai.recommend.LlmRecommender.OutfitExplanation;
-import com.mailook.ai.recommend.LlmRecommender.OutfitSelection;
+import com.mailook.ai.recommend.dto.OutfitExplanation;
+import com.mailook.ai.recommend.dto.OutfitSelection;
 import com.mailook.ai.recommend.RecommendDecisionChat;
-import com.mailook.ai.recommend.RecommendDecisionChat.PlaceStay;
-import com.mailook.ai.recommend.RecommendDecisionChat.TemperatureChoicePrompt;
+import com.mailook.ai.recommend.dto.PlaceStay;
+import com.mailook.ai.recommend.dto.TemperatureChoicePrompt;
 import com.mailook.closet.entity.Clothes;
 import com.mailook.closet.entity.StorageLocation;
 import com.mailook.closet.enums.ClothesCategory;
 import com.mailook.closet.enums.OccasionTag;
+import com.mailook.closet.enums.SeasonUse;
 import com.mailook.closet.enums.StorageStatus;
 import com.mailook.closet.service.ClothesService;
 import com.mailook.closet.service.StorageLocationService;
@@ -46,17 +52,27 @@ import com.mailook.place.service.RouteService;
 import com.mailook.preference.entity.Preference;
 import com.mailook.preference.service.PreferenceService;
 import com.mailook.recommend.dao.RecommendationDao;
+import com.mailook.recommend.dto.BringItemData;
+import com.mailook.recommend.dto.SelectedClothes;
+import com.mailook.recommend.dto.SuggestedItems;
+import com.mailook.recommend.dto.RecommendationOptions;
+import com.mailook.recommend.dto.RecommendationView;
+import com.mailook.recommend.dto.RecommendationWearRequest;
+import com.mailook.recommend.dto.RecommendedItem;
 import com.mailook.recommend.entity.Recommendation;
 import com.mailook.recommend.entity.RecommendationItem;
 import com.mailook.recommend.entity.RecommendationWeather;
 import com.mailook.recommend.enums.ItemRole;
-import com.mailook.recommend.service.RuleRecommender.RecommendationData;
-import com.mailook.recommend.service.RuleRecommender.ValidatedOutfit;
+import com.mailook.recommend.dto.RecommendationData;
+import com.mailook.recommend.enums.SeasonGroup;
+import com.mailook.recommend.dto.ValidatedOutfit;
 import com.mailook.user.entity.UserSetting;
 import com.mailook.user.service.UserSettingService;
 import com.mailook.warmth.dto.WarmthResult;
 import com.mailook.warmth.service.WarmthCalculator;
+import com.mailook.wear.dto.WearRecordClothesItem;
 import com.mailook.wear.dto.WearRecordResponse;
+import com.mailook.wear.dto.WearRecordSaveResponse;
 import com.mailook.wear.service.WearRecordService;
 import com.mailook.weather.dto.OutdoorMoment;
 import com.mailook.weather.entity.WeatherSnapshot;
@@ -70,6 +86,9 @@ public class RecommendationService {
     private static final Logger log = LoggerFactory.getLogger(RecommendationService.class);
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final int MAX_OUTFIT_ATTEMPTS = 3;
+    // 따뜻한 정도 1단계의 clo. 프런트 utils/warmth.js의 levelToClo(1)과 같은 값이다.
+    // LLM 조합이 가장 잘 맞는 일반 코디와 이만큼 안이면 채택한다. 새 허용치를 만들지 않고 화면 단계를 그대로 쓴다.
+    private static final double WARMTH_STEP_CLO = 0.08;
 
     private final RouteService routeService;
     private final OutdoorMomentService outdoorMomentService;
@@ -114,21 +133,6 @@ public class RecommendationService {
         this.writeTransaction = new TransactionTemplate(transactionManager);
     }
 
-    // 컨트롤러를 연결할 때 사용할 입력이다. 생략한 값은 저장된 설정과 오늘 동선으로 채운다.
-    // todayPlaceIds로 오늘 동선의 활동 장소들을 선택한다. 생략하거나 비우면 원래 동선을 모두 사용한다.
-    public record RecommendationOptions(Situation situation, Boolean unwell, List<Long> todayPlaceIds) {
-    }
-
-    public record RecommendedItem(Long clothesId, String name, ClothesCategory category, String imageUrl,
-            ItemRole role, String reason, Long storageLocationId, String storageLocationName) {
-    }
-
-    // 날씨는 저장 당시 스냅샷 ID를 유지한다. 조회 요청에서 새 예보를 가져와 덮어쓰지 않는다.
-    public record RecommendationView(Long recommendationId, LocalDate recommendDate, Situation situation,
-            boolean unwell, String reason, LocalDateTime createdAt,
-            List<RecommendedItem> items, List<RecommendationWeather> weathers) {
-    }
-
     // 오늘 화면을 열 때는 저장된 최신 추천만 읽는다. 없으면 null이며 LLM을 호출하지 않는다.
     public RecommendationView getTodayRecommendation(Long userId) {
         Recommendation saved = recommendationDao.findLatestByUserIdAndRecommendDate(userId, LocalDate.now(SEOUL));
@@ -137,6 +141,7 @@ public class RecommendationService {
 
     // 새 추천과 새벽 배치는 같은 생성 흐름을 사용한다. 기존 추천을 수정하지 않는다.
     public RecommendationView createRecommendation(Long userId, RecommendationOptions options) {
+        requireNotWorn(userId);
         return generate(userId, options, List.of());
     }
 
@@ -147,6 +152,7 @@ public class RecommendationService {
         if (!LocalDate.now(SEOUL).equals(previous.getRecommendDate())) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "오늘 추천만 다른 조합으로 바꿀 수 있습니다.", null);
         }
+        requireNotWorn(userId);
         List<Long> previousWearIds = recommendationDao
                 .findItemsByRecommendationIdAndUserId(recommendationId, userId).stream()
                 .filter(item -> item.getRole() == ItemRole.WEAR).map(RecommendationItem::getClothesId).toList();
@@ -154,21 +160,109 @@ public class RecommendationService {
                 previousWearIds);
     }
 
+    // "이걸로 입을게요". 오늘 본인 추천을 착용 기록으로 저장한다. 그 뒤로 그날 추천은 새로 만들지 않는다.
+    // 여러 버전 중 고른 버전을 가리킨다. clothesIds를 비우면 그 추천의 입는 옷(WEAR)을 그대로 쓴다.
+    public WearRecordSaveResponse acceptRecommendation(Long userId, Long recommendationId,
+            RecommendationWearRequest request) {
+        Recommendation recommendation = recommendationDao.findByIdAndUserId(recommendationId, userId);
+        if (recommendation == null) throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, null);
+        if (!LocalDate.now(SEOUL).equals(recommendation.getRecommendDate())) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "오늘 추천만 입을 옷으로 고를 수 있습니다.", null);
+        }
+        boolean swapped = request != null && request.getClothesIds() != null && !request.getClothesIds().isEmpty();
+        List<Long> clothesIds = swapped ? request.getClothesIds()
+                : recommendationDao.findItemsByRecommendationIdAndUserId(recommendationId, userId).stream()
+                        .filter(item -> item.getRole() == ItemRole.WEAR).map(RecommendationItem::getClothesId).toList();
+        return wearRecordService.saveFromRecommendation(userId, recommendationId, recommendation.getSituation(),
+                clothesIds, request == null ? null : request.getInnerTopLevel(),
+                request == null ? null : request.getInnerBottomLevel());
+    }
+
+    // 바꾸기(REQ-411). 추천의 입는 옷 한 자리에 대신 입을 수 있는 옷을 보온력이 원래 옷과 가까운 순으로 돌려준다.
+    // 같은 분류, 지금 꺼내 둔 옷, 추천 기준 계절에 맞는 계절 용도, 나머지 입는 옷과 다른 묶음만 고른다. 묶음은 한 벌만 보인다.
+    // 추천은 고치지 않는다. 바꾼 조합은 "이걸로 입을게요"에 clothesIds로 보내 착용 기록에만 남긴다.
+    // 계산·LLM 호출 없이 코드 규칙으로만 고른다. 겹쳐 입은 상의를 바꿀 때 어울림은 사용자가 판단한다.
+    public List<RecommendedItem> findAlternatives(Long userId, Long recommendationId, Long clothesId) {
+        Recommendation recommendation = recommendationDao.findByIdAndUserId(recommendationId, userId);
+        if (recommendation == null) throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, null);
+        if (!LocalDate.now(SEOUL).equals(recommendation.getRecommendDate())) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "오늘 추천만 바꿀 수 있습니다.", null);
+        }
+        List<Long> wearIds = recommendationDao.findItemsByRecommendationIdAndUserId(recommendationId, userId).stream()
+                .filter(item -> item.getRole() == ItemRole.WEAR).map(RecommendationItem::getClothesId).toList();
+        if (!wearIds.contains(clothesId)) {
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "이 추천에서 입는 옷이 아닙니다.", null);
+        }
+        Clothes target = clothesService.findOwned(userId, clothesId);
+        Set<Long> otherGroups = new java.util.HashSet<>();
+        for (Long id : wearIds) {
+            if (id.equals(clothesId)) continue;
+            try {
+                otherGroups.add(groupId(clothesService.findOwned(userId, id)));
+            } catch (BusinessException exception) {
+                if (exception.getErrorCode() != ErrorCode.CLOTHES_NOT_FOUND) throw exception;
+            }
+        }
+        SeasonGroup season = decidingSeason(userId, recommendationId);
+        double targetClo = target.getClo() == null ? 0 : target.getClo().doubleValue();
+        Map<Long, Clothes> byGroup = new LinkedHashMap<>();
+        clothesService.findAll(userId, target.getCategory(), StorageStatus.AVAILABLE, Integer.MAX_VALUE, 0).stream()
+                .filter(item -> item.getClo() != null)
+                .filter(item -> !groupId(item).equals(groupId(target)) && !otherGroups.contains(groupId(item)))
+                .filter(item -> seasonAllowed(item, season))
+                .sorted(Comparator.comparingDouble((Clothes item) -> Math.abs(item.getClo().doubleValue() - targetClo))
+                        .thenComparing(Clothes::getClothesId))
+                .forEach(item -> byGroup.putIfAbsent(groupId(item), item));
+        Map<Long, String> storageNames = storageLocationNames(userId);
+        return byGroup.values().stream()
+                .map(item -> new RecommendedItem(item.getClothesId(), item.getName(), item.getCategory(),
+                        item.getClo(), item.getSeasonUse(), clothesService.displayPhotoUrl(item), ItemRole.WEAR, null, item.getStorageLocationId(),
+                        storageNames.getOrDefault(item.getStorageLocationId(), "지정 없음")))
+                .toList();
+    }
+
+    // 저장된 추천의 기준 시점 체감으로 계절을 다시 구한다. 날씨를 못 찾으면 null이다.
+    private SeasonGroup decidingSeason(Long userId, Long recommendationId) {
+        return recommendationDao.findWeathersByRecommendationIdAndUserId(recommendationId, userId).stream()
+                .filter(RecommendationWeather::isDeciding)
+                .filter(weather -> weather.getWeatherSnapshotId() != null)
+                .findFirst()
+                .map(weather -> weatherService.findById(weather.getWeatherSnapshotId()))
+                .map(snapshot -> ruleRecommender.classifySeason(snapshot.getFeelsLike()))
+                .orElse(null);
+    }
+
+    // 계절을 모르면 일반 용도만 보여 준다(여름용·방한용을 잘못 권하지 않게).
+    private boolean seasonAllowed(Clothes item, SeasonGroup season) {
+        if (season == null) return item.getSeasonUse() == null || item.getSeasonUse() == SeasonUse.NORMAL;
+        return RuleRecommender.isSeasonAllowed(item, season);
+    }
+
+    // 오늘 착용 기록이 있으면(추천을 골랐거나 직접 기록한 날) 그날 추천은 확정이라 새로 만들지 않는다.
+    private void requireNotWorn(Long userId) {
+        if (wearRecordService.exists(userId, LocalDate.now(SEOUL))) {
+            throw new BusinessException(ErrorCode.CONFLICT, "오늘 입을 옷을 이미 골랐어요. 오늘 추천은 더 만들지 않습니다.", null);
+        }
+    }
+
     private RecommendationView generate(Long userId, RecommendationOptions options, List<Long> previousWearIds) {
         RecommendationContext context = collectContext(userId, options);
         CalculatedOutfit selected = selectOutfit(context, previousWearIds);
-        List<BringItemService.SelectedClothes> selectedTopsAndOuters = selected.outfit().wear().stream()
+        List<SelectedClothes> selectedTopsAndOuters = selected.getOutfit().getWear().stream()
                 .filter(item -> item.getCategory() == ClothesCategory.TOP
                         || item.getCategory() == ClothesCategory.OUTER)
-                .map(item -> new BringItemService.SelectedClothes(item.getClothesId(), item.getSameGroupId(),
+                .map(item -> new SelectedClothes(item.getClothesId(), item.getSameGroupId(),
                         item.getCategory(), item.getClo()))
                 .toList();
-        BringItemService.BringItemData bringItemData = bringItemService.prepare(
-                context.data().route(), context.data().moments(), context.snapshots(),
-                context.data().momentSeasons(), context.situation(), selectedTopsAndOuters);
-        OutfitExplanation explanation = llmRecommender.explain(context.data(), context.situation(),
-                context.snapshots(), selected.outfit(), selected.warmth());
-        BringItemService.SuggestedItems suggestions = bringItemService.recommendSuggestedItems(userId, bringItemData);
+        BringItemData bringItemData = bringItemService.prepare(
+                context.getData().getRoute(), context.getData().getMoments(), context.getSnapshots(),
+                context.getData().getMomentSeasons(), context.getSituation(), selectedTopsAndOuters);
+        // 설명과 선택형 아이템 추천은 서로의 결과가 필요 없어 같이 진행한다. 아이템 추천은 실패해도 빈 목록을 돌려준다.
+        CompletableFuture<SuggestedItems> suggestionsFuture = CompletableFuture
+                .supplyAsync(() -> bringItemService.recommendSuggestedItems(userId, bringItemData));
+        OutfitExplanation explanation = llmRecommender.explain(context.getData(), context.getSituation(),
+                context.getSnapshots(), selected.getOutfit(), selected.getWarmth());
+        SuggestedItems suggestions = suggestionsFuture.join();
 
         // 날씨와 LLM 처리가 끝난 뒤, 추천·옷·날씨 연결 정보만 한 번에 저장한다.
         Recommendation saved = writeTransaction.execute(status -> save(userId, context, selected, explanation));
@@ -181,7 +275,7 @@ public class RecommendationService {
         }
         RecommendationView view = readView(userId, saved);
         log.info("[아이템 추천] 최종 API 응답 recommendationId={}, bringItems={}", saved.getRecommendationId(),
-                view.items().stream().filter(item -> item.role() == ItemRole.BRING).toList());
+                view.getItems().stream().filter(item -> item.getRole() == ItemRole.BRING).toList());
         return view;
     }
 
@@ -189,17 +283,24 @@ public class RecommendationService {
     public RecommendationData collectRecommendationData(Long userId, int nx, int ny, LocalDateTime forecastAt,
             List<Double> outfitClos, List<Double> innerClos, List<Double> indoorTemps,
             double coldOffset, double heatOffset, boolean unwell) {
-        return collectContext(userId, new RecommendationOptions(null, unwell, null)).data();
+        return collectContext(userId, new RecommendationOptions(null, unwell, null)).getData();
     }
 
-    private record RecommendationContext(RecommendationData data, Situation situation,
-            Map<Integer, WeatherSnapshot> snapshots, List<Double> indoorTemps) {
+    @Getter
+    @AllArgsConstructor
+    private static class RecommendationContext {
+        private final RecommendationData data;
+        private final Situation situation;
+        private final Map<Integer, WeatherSnapshot> snapshots;
+        private final List<Double> indoorTemps;
+        // 묶음 ID별 바꾸기로 빠진 횟수
+        private final Map<Long, Integer> swappedOut;
     }
 
     private RecommendationContext collectContext(Long userId, RecommendationOptions options) {
         if (options == null) options = new RecommendationOptions(null, null, null);
         // 빈 목록은 기존처럼 요일 기본 동선을 사용하고, 선택한 장소는 요일과 관계없이 조회한다.
-        List<Long> todayPlaceIds = options.todayPlaceIds();
+        List<Long> todayPlaceIds = options.getTodayPlaceIds();
         if (todayPlaceIds != null && todayPlaceIds.isEmpty()) todayPlaceIds = null;
         TodayRoute route = selectRoute(routeService.getTodayRoute(userId, todayPlaceIds), todayPlaceIds);
         Pupdate departure = route.places().getFirst();
@@ -210,8 +311,8 @@ public class RecommendationService {
         }
         UserSetting settings = userSettingService.getSetting(userId);
         Preference preference = preferenceService.getPreference(userId);
-        boolean unwell = options.unwell() != null ? options.unwell() : settings != null && settings.isUnwell();
-        Situation situation = options.situation() != null ? options.situation() : inferSituation(destinations);
+        boolean unwell = options.getUnwell() != null ? options.getUnwell() : settings != null && settings.isUnwell();
+        Situation situation = options.getSituation() != null ? options.getSituation() : inferSituation(destinations);
         List<Double> indoorTemps = indoorTemps(destinations);
 
         // OutdoorMomentService가 정리한 이동·야외 체류·귀가 시점을 보온 계산과 LLM 판단에 함께 사용한다.
@@ -229,15 +330,15 @@ public class RecommendationService {
             snapshots.put(moment.getSeq(), snapshot);
         }
         WeatherSnapshot firstSnapshot = snapshots.get(moments.getFirst().getSeq());
-        RuleRecommender.TemperatureSelection selection = ruleRecommender.selectTemperature(moments);
-        List<Feedback> feedbacks = selection.requiresLlmChoice()
+        TemperatureSelection selection = ruleRecommender.selectTemperature(moments);
+        List<Feedback> feedbacks = selection.isRequiresLlmChoice()
                 ? feedbackService.getRecommendationFeedback(userId) : List.of();
 
         // 아직 옷을 고르기 전이므로 필요한 보온력만 준비한다. 실제 조합 보온력은 선택 후 다시 계산한다.
         WarmthResult target = warmthCalculator.calcOutfitWarmth(List.of(), List.of(), moments, indoorTemps,
                 preference.getColdOffset(), preference.getHeatOffset(), unwell);
         var activeTraits = preferenceService.getActiveTraits(userId);
-        TemperatureChoicePrompt temperaturePrompt = selection.requiresLlmChoice()
+        TemperatureChoicePrompt temperaturePrompt = selection.isRequiresLlmChoice()
                 ? new TemperatureChoicePrompt(moments, destinations.stream().map(this::placeStay).toList(),
                         target.isLargeTempRange(), feedbacks, settings, preference, activeTraits)
                 : null;
@@ -251,13 +352,49 @@ public class RecommendationService {
                 target, preference, activeTraits, preferenceService.getTraits(userId, true),
                 preferenceService.getHistories(userId, 20, 0), clothes, tags, yesterday,
                 storageLocationNames(userId), feedbacks, selection, temperaturePrompt, temperatureChoice);
-        List<Clothes> layeringClothes = data.clothesByCategory().values().stream().flatMap(List::stream).toList();
+        List<Clothes> layeringClothes = data.getClothesByCategory().values().stream().flatMap(List::stream).toList();
         if (ruleRecommender.hasLayeringCandidates(layeringClothes)) {
             var layeringPairs = recommendDecisionChat.recommendLayeringPairs(layeringClothes, tags,
-                    pairs -> ruleRecommender.validateLayeringPairs(layeringClothes, pairs));
+                    layeringWeather(data), pairs -> ruleRecommender.validateLayeringPairs(layeringClothes, pairs));
             data = data.withLayeringPairs(layeringPairs);
         }
-        return new RecommendationContext(data, situation, snapshots, indoorTemps);
+        return new RecommendationContext(data, situation, snapshots, indoorTemps, swappedOutCounts(userId, clothes));
+    }
+
+    // 바꾸기로 빠진 횟수(묶음 ID별). 승낙한 추천의 입는 옷(WEAR) 중 실제 착용 기록에 없던 옷을 센다.
+    // 그 옷을 마지막으로 입은 날 이후만 세서, 다시 입으면 처음부터 센다. 범위는 착용 기록 목록과 같은 최근 3개월이다.
+    // 다른 조합 보기·새로 추천받기로 고르지 않은 버전은 이유가 섞여 있어 세지 않는다. LLM에 사실로만 넘긴다.
+    private Map<Long, Integer> swappedOutCounts(Long userId, List<Clothes> clothes) {
+        List<WearRecordResponse> records = wearRecordService.findHistory(userId);
+        List<WearRecordResponse> accepted = records.stream()
+                .filter(record -> record.getRecommendationId() != null).toList();
+        if (accepted.isEmpty()) return Map.of();
+        Map<Long, Long> groups = clothes.stream().collect(Collectors.toMap(Clothes::getClothesId, this::groupId));
+        Map<Long, LocalDate> lastWorn = new HashMap<>();
+        for (WearRecordResponse record : records) {
+            for (WearRecordClothesItem item : record.getClothes()) {
+                lastWorn.merge(groups.getOrDefault(item.getClothesId(), item.getClothesId()), record.getWornDate(),
+                        (saved, next) -> saved.isAfter(next) ? saved : next);
+            }
+        }
+        Map<Long, List<Long>> recommendedWear = new HashMap<>();
+        for (RecommendationItem item : recommendationDao.findWearItemsByRecommendationIds(userId,
+                accepted.stream().map(WearRecordResponse::getRecommendationId).distinct().toList())) {
+            recommendedWear.computeIfAbsent(item.getRecommendationId(), key -> new ArrayList<>()).add(item.getClothesId());
+        }
+        Map<Long, Integer> counts = new HashMap<>();
+        for (WearRecordResponse record : accepted) {
+            Set<Long> worn = record.getClothes().stream()
+                    .map(item -> groups.getOrDefault(item.getClothesId(), item.getClothesId()))
+                    .collect(Collectors.toSet());
+            for (Long clothesId : recommendedWear.getOrDefault(record.getRecommendationId(), List.of())) {
+                Long group = groups.getOrDefault(clothesId, clothesId);
+                LocalDate last = lastWorn.get(group);
+                if (worn.contains(group) || (last != null && !record.getWornDate().isAfter(last))) continue;
+                counts.merge(group, 1, Integer::sum);
+            }
+        }
+        return counts;
     }
 
     private PlaceStay placeStay(Pupdate place) {
@@ -313,57 +450,96 @@ public class RecommendationService {
                 }).distinct().toList();
     }
 
-    private record CalculatedOutfit(ValidatedOutfit outfit, WarmthResult warmth) {
+    @Getter
+    @AllArgsConstructor
+    private static class CalculatedOutfit {
+        private final ValidatedOutfit outfit;
+        private final WarmthResult warmth;
     }
 
     private CalculatedOutfit selectOutfit(RecommendationContext context, List<Long> previousWearIds) {
-        if (ruleRecommender.ordinaryOutfits(context.data()).findAny().isEmpty()) {
+        if (ruleRecommender.ordinaryOutfits(context.getData()).findAny().isEmpty()) {
             throw new BusinessException(ErrorCode.CONFLICT, "추천할 상의·하의 또는 원피스가 부족합니다.", null);
         }
         Set<Long> previous = previousWearIds.stream().map(id -> {
             try {
-                return groupId(clothesService.findOwned(context.data().preference().getUserId(), id));
+                return groupId(clothesService.findOwned(context.getData().getPreference().getUserId(), id));
             } catch (BusinessException exception) {
                 if (exception.getErrorCode() != ErrorCode.CLOTHES_NOT_FOUND) throw exception;
                 return id;
             }
         }).collect(Collectors.toSet());
         Comparator<CalculatedOutfit> suitability = Comparator.comparingDouble(this::warmthDifference)
-                .thenComparing(candidate -> !candidate.warmth().isIndoorOk());
-        CalculatedOutfit fallback = ruleRecommender.ordinaryOutfits(context.data())
+                .thenComparing(candidate -> !candidate.getWarmth().isIndoorOk());
+        CalculatedOutfit fallback = ruleRecommender.ordinaryOutfits(context.getData())
                 .filter(outfit -> differsFrom(outfit, previous))
                 .map(outfit -> calculate(context, outfit)).min(suitability).orElse(null);
         String correction = "";
         for (int attempt = 0; attempt < MAX_OUTFIT_ATTEMPTS; attempt++) {
             try {
-                OutfitSelection proposed = llmRecommender.recommendOutfit(context.data(), context.situation(),
-                        context.snapshots(), previousWearIds, correction);
-                ValidatedOutfit outfit = ruleRecommender.validateOutfit(context.data(), proposed.wearClothesIds(),
-                        proposed.bringClothesIds(), proposed.layeringPairs());
+                OutfitSelection proposed = llmRecommender.recommendOutfit(context.getData(), context.getSituation(),
+                        context.getSnapshots(), previousWearIds, correction, context.getSwappedOut());
+                ValidatedOutfit outfit = ruleRecommender.validateOutfit(context.getData(), proposed.getWearClothesIds(),
+                        proposed.getBringClothesIds(), proposed.getLayeringPairs());
                 if (!differsFrom(outfit, previous)) {
                     throw new IllegalArgumentException("이전 추천과 입는 옷이 같습니다. 다른 구성을 선택하세요.");
                 }
                 CalculatedOutfit calculated = calculate(context, outfit);
-                // 임의의 보온 허용치를 만들지 않고, 일반 코디와 같은 계산 결과로 비교한다.
-                if (fallback == null || suitability.compare(calculated, fallback) <= 0) return calculated;
-                correction = "서버 계산: 선택한 조합 clo=%s, 기준 시점과의 보온력 차이=%s, 실내 적합=%s. "
-                        .formatted(calculated.warmth().getOutfitClo(), warmthDifference(calculated),
-                                calculated.warmth().isIndoorOk())
-                        + "일반 코디보다 기준 시점 보온력이 더 잘 맞는 조합을 다시 선택하고 실내 적합성도 참고하세요.";
+                // 가장 잘 맞는 일반 코디와 같은 계산으로 비교해, 따뜻한 정도 1단계 안이면 채택한다.
+                // 차이는 절댓값이라 더 따뜻한 쪽(+1단계)과 덜 따뜻한 쪽(-1단계) 모두 해당한다.
+                if (fallback == null || isWithinStep(calculated, fallback)) {
+                    log.info("[코디 선택] LLM 조합 채택 attempt={}, diff={}, bestDiff={}", attempt + 1,
+                            round(warmthDifference(calculated)), fallback == null ? null : round(warmthDifference(fallback)));
+                    return calculated;
+                }
+                log.info("[코디 선택] LLM 조합 보온 차이 초과 attempt={}, diff={}, bestDiff={}", attempt + 1,
+                        round(warmthDifference(calculated)), round(warmthDifference(fallback)));
+                correction = "서버 계산: 선택한 조합 clo=%.2f, 기준 시점 필요 보온력과의 차이=%.2f, 실내 적합=%s. "
+                        .formatted(calculated.getWarmth().getOutfitClo(), warmthDifference(calculated),
+                                calculated.getWarmth().isIndoorOk())
+                        + "가장 잘 맞는 조합보다 따뜻한 정도 1단계(%.2f clo) 넘게 벗어납니다. ".formatted(WARMTH_STEP_CLO)
+                        + "필요 보온력에 더 가까운 조합을 다시 선택하고 실내 적합성도 참고하세요.";
             } catch (IllegalArgumentException exception) {
+                log.info("[코디 선택] LLM 조합 검증 실패 attempt={}, reason={}", attempt + 1, exception.getMessage());
                 correction = exception.getMessage();
             } catch (BusinessException exception) {
                 log.warn("최종 옷 선택 실패로 일반 코디를 사용합니다. code={}", exception.getErrorCode());
                 break;
             }
         }
-        if (fallback != null) return fallback;
+        if (fallback != null) {
+            log.info("[코디 선택] LLM 조합을 채택하지 못해 일반 코디를 사용합니다. bestDiff={}", round(warmthDifference(fallback)));
+            return fallback;
+        }
         throw new BusinessException(ErrorCode.CONFLICT,
                 previous.isEmpty() ? "추천할 상의·하의 또는 원피스가 부족합니다." : "다른 코디를 만들 수 있는 옷이 부족합니다.", null);
     }
 
+    // 가장 잘 맞는 조합보다 보온 차이가 1단계 넘게 크지 않은지. 실내 적합은 가장 잘 맞는 조합이 실내에 맞을 때만 따진다.
+    private boolean isWithinStep(CalculatedOutfit calculated, CalculatedOutfit best) {
+        if (warmthDifference(calculated) > warmthDifference(best) + WARMTH_STEP_CLO + 1e-9) return false;
+        return calculated.getWarmth().isIndoorOk() || !best.getWarmth().isIndoorOk();
+    }
+
+    private double round(double value) {
+        return Math.round(value * 100) / 100.0;
+    }
+
+    // 레이어링 판단에 넘길 기준 시점 날씨. 이미 계산한 값만 담는다.
+    private Map<String, Object> layeringWeather(RecommendationData data) {
+        OutdoorMoment deciding = data.getTemperatureSelection().getCandidates().getFirst();
+        Map<String, Object> weather = new LinkedHashMap<>();
+        weather.put("season", data.getMomentSeasons().isEmpty()
+                ? null : data.getMomentSeasons().getFirst().getSeasonGroup());
+        weather.put("feelsLike", deciding.getFeelsLike());
+        data.getWarmth().getMoments().stream().filter(moment -> moment.getSeq() == deciding.getSeq()).findFirst()
+                .ifPresent(moment -> weather.put("requiredClo", moment.getRequiredClo()));
+        weather.put("largeTempRange", data.isLargeTempRange());
+        return weather;
+    }
+
     private boolean differsFrom(ValidatedOutfit outfit, Set<Long> previousWearIds) {
-        return previousWearIds.isEmpty() || !outfit.wear().stream().map(this::groupId)
+        return previousWearIds.isEmpty() || !outfit.getWear().stream().map(this::groupId)
                 .collect(Collectors.toSet()).equals(previousWearIds);
     }
 
@@ -372,28 +548,28 @@ public class RecommendationService {
     }
 
     private CalculatedOutfit calculate(RecommendationContext context, ValidatedOutfit outfit) {
-        List<Double> wearClos = outfit.wear().stream().map(item -> item.getClo().doubleValue()).toList();
-        List<Double> innerClos = outfit.wear().stream()
+        List<Double> wearClos = outfit.getWear().stream().map(item -> item.getClo().doubleValue()).toList();
+        List<Double> innerClos = outfit.getWear().stream()
                 .filter(item -> item.getCategory() != ClothesCategory.OUTER
                         && item.getCategory() != ClothesCategory.ACCESSORY)
                 .map(item -> item.getClo().doubleValue()).toList();
-        RecommendationData data = context.data();
-        WarmthResult warmth = warmthCalculator.calcOutfitWarmth(wearClos, innerClos, data.moments(),
-                context.indoorTemps(), data.preference().getColdOffset(), data.preference().getHeatOffset(), data.unwell());
-        int decidingSeq = data.temperatureSelection().candidates().getFirst().getSeq();
+        RecommendationData data = context.getData();
+        WarmthResult warmth = warmthCalculator.calcOutfitWarmth(wearClos, innerClos, data.getMoments(),
+                context.getIndoorTemps(), data.getPreference().getColdOffset(), data.getPreference().getHeatOffset(), data.isUnwell());
+        int decidingSeq = data.getTemperatureSelection().getCandidates().getFirst().getSeq();
         warmth.getMoments().forEach(moment -> moment.setDeciding(moment.getSeq() == decidingSeq));
         return new CalculatedOutfit(outfit, warmth);
     }
 
     private double warmthDifference(CalculatedOutfit calculated) {
-        return calculated.warmth().getMoments().stream().filter(moment -> moment.isDeciding())
+        return calculated.getWarmth().getMoments().stream().filter(moment -> moment.isDeciding())
                 .mapToDouble(moment -> Math.abs(moment.getDiff())).findFirst().orElseThrow();
     }
 
     private Recommendation save(Long userId, RecommendationContext context, CalculatedOutfit selected,
             OutfitExplanation explanation) {
         // 생성 중 옷이 삭제되거나 보관 상태·보온력이 바뀌었다면 오래된 결과를 저장하지 않는다.
-        Stream.concat(selected.outfit().wear().stream(), selected.outfit().bring().stream()).forEach(item -> {
+        Stream.concat(selected.getOutfit().getWear().stream(), selected.getOutfit().getBring().stream()).forEach(item -> {
             Clothes current = clothesService.findOwned(userId, item.getClothesId());
             if (current.getStorageStatus() != StorageStatus.AVAILABLE
                     || !java.util.Objects.equals(current.getClo(), item.getClo())) {
@@ -402,27 +578,27 @@ public class RecommendationService {
         });
         Recommendation recommendation = new Recommendation();
         recommendation.setUserId(userId);
-        recommendation.setRecommendDate(context.data().route().date());
-        recommendation.setSituation(context.situation());
-        recommendation.setUnwell(context.data().unwell());
-        recommendation.setReason(explanation.reason());
+        recommendation.setRecommendDate(context.getData().getRoute().date());
+        recommendation.setSituation(context.getSituation());
+        recommendation.setUnwell(context.getData().isUnwell());
+        recommendation.setReason(explanation.getReason());
         requireInserted(recommendationDao.insertRecommendation(recommendation));
         if (recommendation.getRecommendationId() == null) throw new IllegalStateException("추천 저장 ID가 없습니다.");
-        for (Clothes item : selected.outfit().wear()) {
+        for (Clothes item : selected.getOutfit().getWear()) {
             saveItem(recommendation.getRecommendationId(), item.getClothesId(), ItemRole.WEAR, null);
         }
-        for (Clothes item : selected.outfit().bring()) {
+        for (Clothes item : selected.getOutfit().getBring()) {
             saveItem(recommendation.getRecommendationId(), item.getClothesId(), ItemRole.BRING, null);
         }
-        for (OutdoorMoment moment : context.data().moments()) {
-            var calculated = selected.warmth().getMoments().stream()
+        for (OutdoorMoment moment : context.getData().getMoments()) {
+            var calculated = selected.getWarmth().getMoments().stream()
                     .filter(value -> value.getSeq() == moment.getSeq()).findFirst().orElseThrow();
             RecommendationWeather weather = new RecommendationWeather();
             weather.setRecommendationId(recommendation.getRecommendationId());
             weather.setSeq(moment.getSeq());
             weather.setMoment(moment.getMoment());
             weather.setPlaceId(moment.getPlaceId());
-            weather.setWeatherSnapshotId(context.snapshots().get(moment.getSeq()).getWeatherSnapshotId());
+            weather.setWeatherSnapshotId(context.getSnapshots().get(moment.getSeq()).getWeatherSnapshotId());
             weather.setRequiredClo(calculated.getRequiredClo());
             weather.setDeciding(calculated.isDeciding());
             requireInserted(recommendationDao.insertRecommendationWeather(weather));
@@ -460,12 +636,12 @@ public class RecommendationService {
                 clothes = clothesService.findOwned(userId, item.getClothesId());
             } catch (BusinessException exception) {
                 if (exception.getErrorCode() != ErrorCode.CLOTHES_NOT_FOUND) throw exception;
-                items.add(new RecommendedItem(item.getClothesId(), "삭제된 옷", null, null, item.getRole(),
+                items.add(new RecommendedItem(item.getClothesId(), "삭제된 옷", null, null, null, null, item.getRole(),
                         item.getReason(), null, "지정 없음"));
                 continue;
             }
             items.add(new RecommendedItem(clothes.getClothesId(), clothes.getName(), clothes.getCategory(),
-                    clothesService.displayPhotoUrl(clothes), item.getRole(), item.getReason(), clothes.getStorageLocationId(),
+                    clothes.getClo(), clothes.getSeasonUse(), clothesService.displayPhotoUrl(clothes), item.getRole(), item.getReason(), clothes.getStorageLocationId(),
                     storageNames.getOrDefault(clothes.getStorageLocationId(), "지정 없음")));
         }
         return new RecommendationView(recommendation.getRecommendationId(), recommendation.getRecommendDate(),

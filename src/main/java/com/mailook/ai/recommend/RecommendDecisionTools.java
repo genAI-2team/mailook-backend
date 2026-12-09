@@ -1,11 +1,13 @@
 package com.mailook.ai.recommend;
 
+import com.mailook.ai.recommend.dto.LayeringValidationResult;
 import java.util.List;
 import java.util.function.Function;
 
 import org.springframework.ai.tool.annotation.Tool;
 
-import com.mailook.recommend.service.RuleRecommender.LayeringPair;
+
+import com.mailook.recommend.dto.LayeringPair;
 
 // Bean으로 공유하지 않는다. 레이어링 요청마다 만들어 검증한 결과만 보관한다.
 public final class RecommendDecisionTools {
@@ -18,13 +20,13 @@ public final class RecommendDecisionTools {
     }
 
     @Tool(description = "선택한 레이어링 후보를 검증한다. 거절되면 구체적인 오류를 반영해 다시 선택한다.")
-    public ValidationResult selectLayeringPairs(List<LayeringPair> pairs) {
+    public LayeringValidationResult selectLayeringPairs(List<LayeringPair> pairs) {
         List<String> errors = validate.apply(pairs);
         if (!errors.isEmpty()) {
-            return new ValidationResult(false, errors);
+            return new LayeringValidationResult(false, errors);
         }
         selectedPairs = List.copyOf(pairs);
-        return new ValidationResult(true, List.of());
+        return new LayeringValidationResult(true, List.of());
     }
 
     public boolean isAccepted() {
@@ -35,6 +37,4 @@ public final class RecommendDecisionTools {
         return selectedPairs == null ? List.of() : selectedPairs;
     }
 
-    public record ValidationResult(boolean accepted, List<String> errors) {
-    }
 }

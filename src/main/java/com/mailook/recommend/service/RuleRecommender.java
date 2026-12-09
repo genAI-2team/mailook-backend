@@ -10,12 +10,11 @@ import java.util.stream.Stream;
 
 import org.springframework.stereotype.Component;
 
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import com.mailook.ai.recommend.RecommendDecisionChat.TemperatureChoicePrompt;
-import com.mailook.closet.dao.ClothesDao;
-import com.mailook.closet.dao.ClothesDao.ClothesQuantity;
+import com.mailook.ai.recommend.dto.TemperatureChoicePrompt;
 import com.mailook.closet.entity.Clothes;
 import com.mailook.closet.enums.ClothesCategory;
 import com.mailook.closet.enums.OccasionTag;
@@ -27,6 +26,15 @@ import com.mailook.preference.entity.Preference;
 import com.mailook.preference.entity.PreferenceHistory;
 import com.mailook.preference.entity.PreferenceTrait;
 import com.mailook.user.entity.UserSetting;
+import com.mailook.recommend.dto.LayeringPair;
+import com.mailook.recommend.dto.MomentSeason;
+import com.mailook.recommend.dto.MomentWeatherFactors;
+import com.mailook.recommend.dto.OutfitCombinationCheck;
+import com.mailook.recommend.dto.RecommendationData;
+import com.mailook.recommend.dto.TemperatureSelection;
+import com.mailook.recommend.dto.ValidatedOutfit;
+import com.mailook.recommend.enums.SeasonGroup;
+import com.mailook.recommend.enums.TemperatureChoice;
 import com.mailook.warmth.dto.WarmthResult;
 import com.mailook.wear.dto.WearRecordClothesItem;
 import com.mailook.wear.dto.WearRecordResponse;
@@ -39,17 +47,10 @@ public class RuleRecommender {
         // 계절 그룹을 나누는 사용자 별 체감온도 기준값 (20도)
         private static final double SEASON_THRESHOLD = 20.0;
 
-        private final ClothesDao clothesDao;
         private final ObjectMapper objectMapper;
 
-        public RuleRecommender(ClothesDao clothesDao, ObjectMapper objectMapper) {
-                this.clothesDao = clothesDao;
+        public RuleRecommender(ObjectMapper objectMapper) {
                 this.objectMapper = objectMapper;
-        }
-
-        public enum SeasonGroup {
-                SPRING_SUMMER,
-                AUTUMN_WINTER
         }
 
         // #1 옷 추천에 사용할 지점 선택
@@ -88,44 +89,24 @@ public class RuleRecommender {
                 return new TemperatureSelection(List.of(selected), false);
         }
 
-        public enum TemperatureChoice {
-                COLD,
-                HOT
-        }
-
-        // 추천 기준이 정해지면 전체 동선에서 선택한 시점 하나를 담는다.
-        // 20도 미만과 이상인 시점이 함께 있으면, 가장 추운 시점과 가장 더운 시점을 LLM 후보로 담는다.
-        public record TemperatureSelection(List<OutdoorMoment> candidates, boolean requiresLlmChoice) {
-        }
-
         // #2 계절에 따른 날씨 추천 고려 요소
-
-        // 출발지·목적지의 체감온도로 판단한 계절 그룹(봄·여름 또는 가을·겨울)을 시점별로 저장한다.
-        public record MomentSeason(int seq, SeasonGroup seasonGroup) {
-        }
-
-        // 출발지·목적지 계절 그룹에 따라 추천에 고려할 날씨 요소(풍속/습도와 햇빛)을 저장한다.
-        // 가을과 겨울에는 추천을 할 때 풍속만 고려한다./여름과 봄에는 습도와 햇빛만 고려한다.
-        public record MomentWeatherFactors(int seq, boolean considerWind,
-                        boolean considerHumidity, boolean considerSunlight) {
-        }
 
         private TemperatureSelection resolveTemperatureSelection(TemperatureSelection temperatureSelection,
                         TemperatureChoice temperatureChoice, WarmthResult warmth) {
                 if (temperatureChoice != null) {
                         OutdoorMoment selected = switch (temperatureChoice) {
-                                case COLD -> temperatureSelection.candidates().stream()
+                                case COLD -> temperatureSelection.getCandidates().stream()
                                                 .min(Comparator.comparingDouble(OutdoorMoment::getFeelsLike))
                                                 .orElseThrow();
-                                case HOT -> temperatureSelection.candidates().stream()
+                                case HOT -> temperatureSelection.getCandidates().stream()
                                                 .max(Comparator.comparingDouble(OutdoorMoment::getFeelsLike))
                                                 .orElseThrow();
                         };
                         temperatureSelection = new TemperatureSelection(List.of(selected), false);
                 }
                 // 추천 기준이 정해졌으므로, 이 시점을 기준으로 아래의 계절·날씨 요소 판단을 이어간다.
-                if (!temperatureSelection.candidates().isEmpty() && warmth.getMoments() != null) {
-                        int selectedSeq = temperatureSelection.candidates().getFirst().getSeq();
+                if (!temperatureSelection.getCandidates().isEmpty() && warmth.getMoments() != null) {
+                        int selectedSeq = temperatureSelection.getCandidates().getFirst().getSeq();
                         warmth.getMoments().forEach(item -> item.setDeciding(item.getSeq() == selectedSeq));
                 }
                 return temperatureSelection;
@@ -133,7 +114,7 @@ public class RuleRecommender {
 
         private List<MomentSeason> buildMomentSeasons(TemperatureSelection temperatureSelection) {
                 // 시점별 체감온도 20도 이상은 봄·여름, 미만은 가을·겨울로 구분한다.
-                List<MomentSeason> momentSeasons = temperatureSelection.candidates().stream()
+                List<MomentSeason> momentSeasons = temperatureSelection.getCandidates().stream()
                                 // 각 시점을 순회하며 원래 순번과 체감온도로 판단한 계절 그룹을 하나의 결과로 만든다.
                                 .map(moment -> new MomentSeason(
                                                 moment.getSeq(), classifySeason(moment.getFeelsLike())))
@@ -145,13 +126,13 @@ public class RuleRecommender {
         private List<MomentWeatherFactors> buildMomentWeatherFactors(List<MomentSeason> momentSeasons) {
                 // 시점별 계절 그룹에 따라 LLM 추천에서 고려할 날씨 요소를 정한다.
                 List<MomentWeatherFactors> momentWeatherFactors = momentSeasons.stream()
-                                .map(season -> switch (season.seasonGroup()) {
+                                .map(season -> switch (season.getSeasonGroup()) {
                                         // 가을·겨울에는 풍속만 고려한다.
                                         case AUTUMN_WINTER -> new MomentWeatherFactors(
-                                                        season.seq(), true, false, false);
+                                                        season.getSeq(), true, false, false);
                                         // 봄·여름에는 습도와 햇빛만 고려한다.
                                         case SPRING_SUMMER -> new MomentWeatherFactors(
-                                                        season.seq(), false, true, true);
+                                                        season.getSeq(), false, true, true);
                                 })
                                 .toList();
                 return momentWeatherFactors;
@@ -159,8 +140,12 @@ public class RuleRecommender {
 
         // #3 레이어링 후보 구성
 
-        // LLM이 고른 레이어링 조합을 최종 코디 판단에 전달할 옷 ID 쌍으로 저장한다.
-        public record LayeringPair(Long innerClothesId, Long outerClothesId) {
+        // 분류의 세부 종류 '맨투맨/후드티'는 겹쳐 입기에서 뺀다. 두 옷이 한 값으로 묶여 있어 코드로 나눌 수 없다.
+        // 한 벌로 입거나 겉옷(OUTER)과 함께 입는 것은 허용한다.
+        private static final String SWEATSHIRT_SUB_TYPE = "맨투맨/후드티";
+
+        public static boolean isSweatshirt(Clothes clothes) {
+                return SWEATSHIRT_SUB_TYPE.equals(clothes.getSubType());
         }
 
         /** LLM이 검토할 수 있는 기본 조건만 확인한다. 조합이 어울리는지는 LLM이 판단한다. */
@@ -168,6 +153,7 @@ public class RuleRecommender {
                 Long innerGroup = inner.getSameGroupId() == null ? inner.getClothesId() : inner.getSameGroupId();
                 Long outerGroup = outer.getSameGroupId() == null ? outer.getClothesId() : outer.getSameGroupId();
                 return !innerGroup.equals(outerGroup)
+                                && !isSweatshirt(inner) && !isSweatshirt(outer)
                                 && inner.getCategory() == ClothesCategory.TOP
                                 && (inner.isLayerable() || outer.isLayerable())
                                 && (outer.getCategory() == ClothesCategory.TOP
@@ -187,13 +173,13 @@ public class RuleRecommender {
                 List<String> errors = new ArrayList<>();
                 Set<LayeringPair> seen = new java.util.HashSet<>();
                 for (LayeringPair pair : pairs) {
-                        if (pair == null || pair.innerClothesId() == null || pair.outerClothesId() == null) {
+                        if (pair == null || pair.getInnerClothesId() == null || pair.getOuterClothesId() == null) {
                                 errors.add("각 조합에 innerClothesId와 outerClothesId가 필요합니다.");
                                 continue;
                         }
-                        String ids = "안쪽 %d번, 바깥쪽 %d번: ".formatted(pair.innerClothesId(), pair.outerClothesId());
-                        Clothes inner = byId.get(pair.innerClothesId());
-                        Clothes outer = byId.get(pair.outerClothesId());
+                        String ids = "안쪽 %d번, 바깥쪽 %d번: ".formatted(pair.getInnerClothesId(), pair.getOuterClothesId());
+                        Clothes inner = byId.get(pair.getInnerClothesId());
+                        Clothes outer = byId.get(pair.getOuterClothesId());
                         if (inner == null || outer == null) {
                                 errors.add(ids + "추천 후보에 없는 옷 ID입니다.");
                                 continue;
@@ -211,45 +197,14 @@ public class RuleRecommender {
                         if (!inner.isLayerable() && !outer.isLayerable()) {
                                 errors.add(ids + "두 옷 모두 layerable=false입니다.");
                         }
+                        if (isSweatshirt(inner) || isSweatshirt(outer)) {
+                                errors.add(ids + "맨투맨/후드티는 겹쳐 입기 조합에 넣을 수 없습니다.");
+                        }
                 }
                 return List.copyOf(errors);
         }
 
         // 추천 데이터와 후보 목록 준비
-
-        /** 규칙 처리와 향후 LLM 전달에 사용할 데이터. 시점별 계절 그룹을 포함한다. */
-        public record RecommendationData(
-                        TodayRoute route,
-                        WeatherSnapshot weather,
-                        List<OutdoorMoment> moments,
-                        UserSetting userSetting,
-                        boolean unwell,
-                        WarmthResult warmth,
-                        boolean largeTempRange,
-                        Preference preference,
-                        List<PreferenceTrait> activePreferenceStatements,
-                        List<PreferenceTrait> allPreferenceStatements,
-                        List<PreferenceHistory> preferenceHistories,
-                        Map<ClothesCategory, List<Clothes>> clothesByCategory,
-                        Map<Long, List<OccasionTag>> clothesOccasionTags,
-                        List<MomentSeason> momentSeasons,
-                        List<MomentWeatherFactors> momentWeatherFactors,
-                        List<ClothesQuantity> clothesQuantities,
-                        TemperatureSelection temperatureSelection,
-                        List<LayeringPair> layeringPairs,
-                        Map<Long, String> storageLocationNames,
-                        List<Feedback> recentFeedbacks,
-                        TemperatureChoicePrompt temperatureChoicePrompt,
-                        TemperatureChoice temperatureChoice) {
-
-                public RecommendationData withLayeringPairs(List<LayeringPair> pairs) {
-                        return new RecommendationData(route, weather, moments, userSetting, unwell, warmth,
-                                        largeTempRange, preference, activePreferenceStatements, allPreferenceStatements,
-                                        preferenceHistories, clothesByCategory, clothesOccasionTags, momentSeasons,
-                                        momentWeatherFactors, clothesQuantities, temperatureSelection, List.copyOf(pairs),
-                                        storageLocationNames, recentFeedbacks, temperatureChoicePrompt, temperatureChoice);
-                }
-        }
 
         // 양말·액세서리·신발은 추천 기준 계절과 반대되는 계절 용도를 제외한다.
         public static boolean isSeasonAllowed(Clothes clothes, SeasonGroup season) {
@@ -287,17 +242,10 @@ public class RuleRecommender {
 
                 List<MomentSeason> momentSeasons = buildMomentSeasons(temperatureSelection);
                 List<MomentWeatherFactors> momentWeatherFactors = buildMomentWeatherFactors(momentSeasons);
-                SeasonGroup selectedSeason = momentSeasons.isEmpty() ? null : momentSeasons.getFirst().seasonGroup();
+                SeasonGroup selectedSeason = momentSeasons.isEmpty() ? null : momentSeasons.getFirst().getSeasonGroup();
 
                 // 몸 상태는 RecommendationService가 보온 계산에 사용한 인자 unwell을 그대로 사용한다.
                 // userSetting에는 별도로 저장된 몸 상태와 보온 방식·추위·더위 민감도 등이 담긴다.
-
-                // 추천 전용 보유 수량은 여기서 기존 DAO로 조회한다.
-                // 사용자 ID는 RecommendationService가 전달한 성향 정보에서 가져온다.
-                List<ClothesQuantity> clothesQuantities = clothesDao.countByClothesId(preference.getUserId());
-                Map<Long, Long> quantitiesByGroup = clothesQuantities.stream()
-                                .collect(Collectors.toMap(ClothesQuantity::representativeId,
-                                                ClothesQuantity::quantity));
 
                 // 어제 코디 1건에 포함된 옷 ID를 모은다. 기록이 없으면 착용 이력을 이유로 제외하지 않는다.
                 Set<Long> yesterdayClothesIds = yesterdayRecord == null
@@ -312,11 +260,9 @@ public class RuleRecommender {
                                 .filter(item -> item.getStorageStatus() == StorageStatus.AVAILABLE)
                                 .filter(item -> isSeasonAllowed(item, selectedSeason))
                                 .filter(item -> {
-                                        Long groupId = item.getSameGroupId() == null
-                                                        ? item.getClothesId()
-                                                        : item.getSameGroupId();
-                                        // 모든 후보의 보유 수량은 반드시 조회되며 최소 1벌이다.
-                                        long quantity = quantitiesByGroup.get(groupId);
+                                        // 옷 목록은 묶음당 한 벌이고, pieceCount는 그 묶음에서 꺼내 둔(AVAILABLE) 벌 수다.
+                                        // 꺼내 둔 벌이 한 벌뿐인데 어제 입었으면 오늘 다시 입을 벌이 없다.
+                                        int quantity = item.getPieceCount() == null ? 1 : item.getPieceCount();
                                         boolean wornYesterday = yesterdayClothesIds.contains(item.getClothesId());
                                         return !(quantity == 1 && wornYesterday);
                                 })
@@ -335,17 +281,12 @@ public class RuleRecommender {
                 return new RecommendationData(route, weather, moments, userSetting, unwell,
                                 warmth, largeTempRange, preference, activePreferenceStatements,
                                 allPreferenceStatements, preferenceHistories, clothesByCategory, clothesOccasionTags,
-                                momentSeasons, momentWeatherFactors, clothesQuantities, temperatureSelection,
+                                momentSeasons, momentWeatherFactors, temperatureSelection,
                                 List.of(), storageLocationNames, recentFeedbacks, temperatureChoicePrompt,
                                 temperatureChoice);
         }
 
         // 최종 조합과 허용 후보 검증
-
-        // duplicateCategories는 허용 여부와 관계없이 조합 안에서 중복된 카테고리다.
-        public record OutfitCombinationCheck(List<ClothesCategory> duplicateCategories,
-                        boolean hasRepeatedClothes, boolean canCombine) {
-        }
 
         /** 조합 안에서 두 번 이상 등장하는 옷 카테고리를 찾는다. */
         public List<ClothesCategory> findDuplicateCategories(List<Clothes> outfit) {
@@ -388,10 +329,6 @@ public class RuleRecommender {
                                 !hasRepeatedClothes && categoriesCompatible && dressLayeringAllowed);
         }
 
-        public record ValidatedOutfit(List<Clothes> wear, List<Clothes> bring,
-                        List<LayeringPair> layeringPairs) {
-        }
-
         // 최종 LLM이 옷을 고르면, 실제 후보와 기본 코디·레이어링 조건을 모두 확인한다.
         public ValidatedOutfit validateOutfit(RecommendationData data, List<Long> wearIds,
                         List<Long> bringIds, List<LayeringPair> layeringPairs) {
@@ -401,8 +338,8 @@ public class RuleRecommender {
                 List<Clothes> wear = validateRecommendedClothes(data, wearIds);
                 List<Clothes> bring = bringIds.isEmpty() ? List.of() : validateRecommendedClothes(data, bringIds);
                 List<Clothes> all = Stream.concat(wear.stream(), bring.stream()).toList();
-                if (checkCombination(all).hasRepeatedClothes()
-                                || !checkCombination(wear).canCombine() || !checkCombination(bring).canCombine()) {
+                if (checkCombination(all).isHasRepeatedClothes()
+                                || !checkCombination(wear).isCanCombine() || !checkCombination(bring).isCanCombine()) {
                         throw new IllegalArgumentException("같은 옷의 중복 또는 함께 입을 수 없는 조합입니다.");
                 }
                 if (wear.stream().anyMatch(item -> item.getCategory() == ClothesCategory.CARRY_ITEM
@@ -421,9 +358,9 @@ public class RuleRecommender {
                                 .map(Clothes::getClothesId).toList();
                 if (layeredIds.size() > 2 || (layeredIds.size() == 1 && !layeringPairs.isEmpty())
                                 || (layeredIds.size() == 2 && (layeringPairs.size() != 1
-                                                || !data.layeringPairs().contains(layeringPairs.getFirst())
-                                                || !layeredIds.contains(layeringPairs.getFirst().innerClothesId())
-                                                || !layeredIds.contains(layeringPairs.getFirst().outerClothesId())))) {
+                                                || !data.getLayeringPairs().contains(layeringPairs.getFirst())
+                                                || !layeredIds.contains(layeringPairs.getFirst().getInnerClothesId())
+                                                || !layeredIds.contains(layeringPairs.getFirst().getOuterClothesId())))) {
                         throw new IllegalArgumentException("겹쳐 입는 두 옷은 검토된 레이어링 후보 한 쌍이어야 합니다.");
                 }
                 return new ValidatedOutfit(wear, bring, List.copyOf(layeringPairs));
@@ -437,8 +374,14 @@ public class RuleRecommender {
                                                 .map(bottom -> List.of(top, bottom)));
                 Stream<List<Clothes>> dresses = wearable(data, ClothesCategory.ONE_PIECE).stream().map(List::of);
                 List<Clothes> outers = wearable(data, ClothesCategory.OUTER);
+                SeasonGroup season = data.getMomentSeasons().isEmpty()
+                                ? null : data.getMomentSeasons().getFirst().getSeasonGroup();
+                // 신발·양말은 추천 계절과 같은 계절 용도(여름용·방한용)를 일반보다 먼저 고른다. 같으면 ID 순서다.
                 List<Clothes> footwear = Stream.of(ClothesCategory.SHOES, ClothesCategory.SOCKS)
-                                .flatMap(category -> wearable(data, category).stream().limit(1)).toList();
+                                .flatMap(category -> wearable(data, category).stream()
+                                                .sorted(Comparator.comparingInt((Clothes item) -> seasonRank(item, season)))
+                                                .limit(1))
+                                .toList();
                 return Stream.concat(separates, dresses)
                                 .flatMap(body -> Stream
                                                 .concat(Stream.of(List.<Clothes>of()), outers.stream().map(List::of))
@@ -448,12 +391,19 @@ public class RuleRecommender {
                                                         wear.addAll(footwear);
                                                         return wear;
                                                 }))
-                                .filter(wear -> checkCombination(wear).canCombine())
+                                .filter(wear -> checkCombination(wear).isCanCombine())
                                 .map(wear -> new ValidatedOutfit(List.copyOf(wear), List.of(), List.of()));
         }
 
+        // 추천 계절과 같은 계절 용도면 0, 아니면 1. 반대 계절 용도는 후보에서 이미 빠져 있다.
+        private static int seasonRank(Clothes clothes, SeasonGroup season) {
+                SeasonUse preferred = season == SeasonGroup.SPRING_SUMMER ? SeasonUse.SUMMER
+                                : season == SeasonGroup.AUTUMN_WINTER ? SeasonUse.WINTER : null;
+                return preferred != null && preferred == clothes.getSeasonUse() ? 0 : 1;
+        }
+
         private List<Clothes> wearable(RecommendationData data, ClothesCategory category) {
-                return data.clothesByCategory().getOrDefault(category, List.of()).stream()
+                return data.getClothesByCategory().getOrDefault(category, List.of()).stream()
                                 .filter(item -> item.getClo() != null && item.getClo().signum() >= 0)
                                 .sorted(Comparator.comparing(Clothes::getClothesId)).toList();
         }
@@ -468,11 +418,11 @@ public class RuleRecommender {
                         throw new IllegalArgumentException("추천된 옷 ID 목록이 비어 있습니다.");
                 }
 
-                Map<Long, Clothes> allowedClothesById = data.clothesByCategory().values().stream()
+                Map<Long, Clothes> allowedClothesById = data.getClothesByCategory().values().stream()
                                 .flatMap(List::stream)
                                 .collect(Collectors.toMap(Clothes::getClothesId, item -> item));
-                SeasonGroup selectedSeason = data.momentSeasons().isEmpty()
-                                ? null : data.momentSeasons().getFirst().seasonGroup();
+                SeasonGroup selectedSeason = data.getMomentSeasons().isEmpty()
+                                ? null : data.getMomentSeasons().getFirst().getSeasonGroup();
 
                 return recommendedClothesIds.stream()
                                 .map(clothesId -> {

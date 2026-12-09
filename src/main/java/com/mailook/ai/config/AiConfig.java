@@ -5,7 +5,6 @@ import java.time.Duration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mailook.ai.recommend.RecommendDecisionChat;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -20,14 +19,17 @@ public class AiConfig {
     private static final String RECOMMEND_MODEL = "gpt-6.1-terra";
     private static final String RECOMMEND_REASONING_EFFORT = "low";
 
-    // 성향, 새벽 배치. 이 모델은 temperature 1만 받는다. reasoning effort none은 넣지 않는다.
+    // 성향, 새벽 배치. 이 모델은 temperature 1만 받는다.
+    // 도구(chooseOption 등)를 쓰므로 reasoning effort는 none이어야 한다.
+    // chat completions에서 도구와 reasoning effort를 같이 보내면 400(Function tools with reasoning_effort are not supported)이 난다.
     @Bean
     public ChatClient preferenceChatClient(ChatClient.Builder builder) {
         return builder
                 .defaultOptions(
-                        ChatOptions.builder()
-                                .model("gpt-6.2-sol")
+                        OpenAiChatOptions.builder()
+                                .model("gpt-6-sol")
                                 .temperature(1.0)
+                                .reasoningEffort("none")
                                 .build()
                 )
                 .build();

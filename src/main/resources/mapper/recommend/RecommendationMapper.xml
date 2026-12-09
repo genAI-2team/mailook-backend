@@ -63,6 +63,19 @@
         WHERE i.recommendation_id = #{recommendationId} AND r.user_id = #{userId}
         ORDER BY i.role, i.clothes_id
     </select>
+
+    <!-- 여러 추천의 입는 옷(WEAR). 목록이 비면 호출하지 않는다. -->
+    <select id="findWearItemsByRecommendationIds" resultMap="itemMap">
+        SELECT i.recommendation_id, i.clothes_id, i.role, i.reason
+        FROM recommendation_items i
+        JOIN recommendations r ON r.recommendation_id = i.recommendation_id
+        WHERE r.user_id = #{userId}
+          AND i.role = 'WEAR'
+          AND i.recommendation_id IN
+        <foreach collection="recommendationIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
     <resultMap id="weatherMap" type="com.mailook.recommend.entity.RecommendationWeather">
         <id property="recommendationId" column="recommendation_id"/>
         <id property="seq" column="seq"/>

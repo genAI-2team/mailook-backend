@@ -1,14 +1,18 @@
 package com.mailook.recommend.controller;
 
-import java.time.LocalDateTime;
+import com.mailook.recommend.dto.RecommendationData;
 import java.util.List;
 
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.mailook.global.security.LoginUser;
+import com.mailook.recommend.dto.RecommendationDebugRequest;
+import com.mailook.recommend.dto.RecommendationOptions;
+import com.mailook.recommend.dto.RecommendationView;
+import com.mailook.recommend.dto.RecommendedItem;
+import com.mailook.recommend.dto.RecommendationWearRequest;
 import com.mailook.recommend.service.RecommendationService;
-import com.mailook.recommend.service.RecommendationService.RecommendationOptions;
-import com.mailook.recommend.service.RecommendationService.RecommendationView;
 import com.mailook.recommend.service.RuleRecommender;
+import com.mailook.wear.dto.WearRecordSaveResponse;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -56,28 +60,34 @@ public class RecommendationController {
         return recommendationService.regenerateRecommendation(LoginUser.userId(jwt), recommendationId);
     }
 
+    // 바꾸기(REQ-411). 추천의 입는 옷 한 자리에 대신 입을 수 있는 옷 목록. 보온력이 원래 옷과 가까운 순이다.
+    @GetMapping(value = "/recommendations/{recommendationId}/items/{clothesId}/alternatives",
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public List<RecommendedItem> alternatives(@AuthenticationPrincipal Jwt jwt,
+            @PathVariable("recommendationId") Long recommendationId, @PathVariable("clothesId") Long clothesId) {
+        return recommendationService.findAlternatives(LoginUser.userId(jwt), recommendationId, clothesId);
+    }
+
+    // "이걸로 입을게요". 오늘 추천을 착용 기록으로 저장한다. 하루 1개, 피드백 전이면 덮어쓰고 뒤면 409.
+    // 저장한 뒤로는 오늘 새 추천·다른 조합 보기가 409로 막힌다. 본문은 생략할 수 있다.
+    @PostMapping(value = "/recommendations/{recommendationId}/wear-record",
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public WearRecordSaveResponse acceptRecommendation(@AuthenticationPrincipal Jwt jwt,
+            @PathVariable("recommendationId") Long recommendationId,
+            @RequestBody(required = false) RecommendationWearRequest request) {
+        return recommendationService.acceptRecommendation(LoginUser.userId(jwt), recommendationId, request);
+    }
+
     // 로그인한 사용자의 추천 재료를 모아, 다음 LLM에 넘길 JSON을 Postman에서 확인한다.
     @PostMapping(value = "/recommendations/debug", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<String> debugRecommendation(
             @AuthenticationPrincipal Jwt jwt, @RequestBody RecommendationDebugRequest request) {
         long userId = LoginUser.userId(jwt);
-        RuleRecommender.RecommendationData data = recommendationService.collectRecommendationData(
-                userId, request.nx(), request.ny(), request.forecastAt(),
-                request.outfitClos(), request.innerClos(), request.indoorTemps(),
-                request.coldOffset(), request.heatOffset(), request.unwell());
+        RecommendationData data = recommendationService.collectRecommendationData(
+                userId, request.getNx(), request.getNy(), request.getForecastAt(),
+                request.getOutfitClos(), request.getInnerClos(), request.getIndoorTemps(),
+                request.getColdOffset(), request.getHeatOffset(), request.isUnwell());
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
                 .body(ruleRecommender.toRecommendationJson(data));
-    }
-
-    public record RecommendationDebugRequest(
-            int nx,
-            int ny,
-            LocalDateTime forecastAt,
-            List<Double> outfitClos,
-            List<Double> innerClos,
-            List<Double> indoorTemps,
-            double coldOffset,
-            double heatOffset,
-            boolean unwell) {
     }
 }
