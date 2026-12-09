@@ -34,6 +34,10 @@ public interface RecommendationDao {
         List<RecommendationItem> findItemsByRecommendationIdAndUserId(
                         @Param("recommendationId") Long recommendationId, @Param("userId") Long userId);
 
+        // 여러 추천의 입는 옷(WEAR). 바꾸기로 빠진 옷을 셀 때 승낙한 추천들을 한 번에 읽는다.
+        List<RecommendationItem> findWearItemsByRecommendationIds(
+                        @Param("userId") Long userId, @Param("recommendationIds") List<Long> recommendationIds);
+
         // 날씨 원본이 아닌 추천과 날씨 스냅샷의 연결 정보 저장
         int insertRecommendationWeather(RecommendationWeather weather);
 

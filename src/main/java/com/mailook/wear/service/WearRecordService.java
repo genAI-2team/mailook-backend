@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.mailook.closet.entity.Clothes;
 import com.mailook.closet.enums.ClothesCategory;
 import com.mailook.closet.service.ClothesService;
+import com.mailook.global.enums.Situation;
 import com.mailook.global.exception.BusinessException;
 import com.mailook.global.exception.ErrorCode;
 import com.mailook.wear.dao.WearRecordDao;
@@ -51,8 +52,23 @@ public class WearRecordService {
         if (request.getSituation() == null) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "오늘 상황을 골라 주세요.", null);
         }
-        List<Long> clothesIds = validClothesIds(userId, request.getClothesIds());
+        // 직접 고른 기록이라 추천 연결은 끊는다.
+        return save(userId, null, request.getSituation(), validClothesIds(userId, request.getClothesIds()),
+                request.getInnerTopLevel(), request.getInnerBottomLevel());
+    }
 
+    // 추천에서 "이걸로 입을게요"를 고른 기록. 추천 서비스가 본인·오늘 추천인지 확인한 뒤 부른다.
+    // 바꾸기로 자리를 바꾼 조합이면 clothesIds가 추천과 다르고, recommendation_items는 고치지 않는다.
+    @Transactional
+    public WearRecordSaveResponse saveFromRecommendation(long userId, long recommendationId, Situation situation,
+            List<Long> clothesIds, InnerLevel innerTopLevel, InnerLevel innerBottomLevel) {
+        return save(userId, recommendationId, situation, validClothesIds(userId, clothesIds),
+                innerTopLevel, innerBottomLevel);
+    }
+
+    // 하루 1개. 피드백 전이면 덮어쓰고, 피드백 뒤에는 409로 막는다. 직접 기록과 추천 기록이 같은 규칙을 쓴다.
+    private WearRecordSaveResponse save(long userId, Long recommendationId, Situation situation,
+            List<Long> clothesIds, InnerLevel innerTopLevel, InnerLevel innerBottomLevel) {
         LocalDate today = LocalDate.now(SEOUL_ZONE);
         WearRecord record = wearRecordDao.findByDate(userId, today, true);
         if (record != null && wearRecordDao.hasFeedback(record.getWearRecordId())) {
@@ -65,11 +81,11 @@ public class WearRecordService {
             record.setUserId(userId);
             record.setWornDate(today);
         }
-        // 직접 고른 기록이라 추천 연결은 끊는다(아침에 추천을 골랐다가 바꿔 입은 날).
-        record.setRecommendationId(null);
-        record.setSituation(request.getSituation());
-        record.setInnerTopLevel(orNone(request.getInnerTopLevel()));
-        record.setInnerBottomLevel(orNone(request.getInnerBottomLevel()));
+        // 직접 기록이면 null이라 추천 연결이 끊긴다(아침에 추천을 골랐다가 바꿔 입은 날).
+        record.setRecommendationId(recommendationId);
+        record.setSituation(situation);
+        record.setInnerTopLevel(orNone(innerTopLevel));
+        record.setInnerBottomLevel(orNone(innerBottomLevel));
 
         if (overwrite) {
             wearRecordDao.update(record);
@@ -84,6 +100,11 @@ public class WearRecordService {
         }
         wearRecordDao.insertItems(record.getWearRecordId(), clothesIds);
         return new WearRecordSaveResponse(record.getWearRecordId(), record.getWornDate());
+    }
+
+    // 그날 착용 기록이 있는지. 있으면 그날 추천은 확정이라 추천이 새 추천을 만들지 않는다.
+    public boolean exists(long userId, LocalDate wornDate) {
+        return wearRecordDao.findByDate(userId, wornDate, false) != null;
     }
 
     // 오늘 착용 기록. 없으면 null이다.

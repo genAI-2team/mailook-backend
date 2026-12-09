@@ -33,6 +33,11 @@ public class WeatherService {
         this.feelsLikeCalculator = feelsLikeCalculator;
     }
 
+    // 저장된 스냅샷 한 건. 없으면 null이다. 저장해 둔 추천의 기준 시점 날씨를 다시 볼 때 쓴다.
+    public WeatherSnapshot findById(long weatherSnapshotId) {
+        return snapshotDao.selectById(weatherSnapshotId);
+    }
+
     // now 기준의 최신 발표로 그 격자·시각 날씨를 가져온다.
     // 발표가 다르면 그 격자·발표의 시간대를 한 번에 저장하고, 요청한 시각을 돌려준다.
     public WeatherSnapshot getSnapshot(int nx, int ny, LocalDateTime forecastAt, WeatherKind kind, LocalDateTime now) {
