@@ -2,9 +2,10 @@ package com.mailook.weather.service;
 
 import org.springframework.stereotype.Component;
 
-// 체감온도 계산. 기상청 식을 그대로 쓴다.
-// 5~9월은 기온·습도, 10~4월은 기온·바람. 사람 보정은 넣지 않는다.
-// temperature: 기온(°C), windSpeed: 풍속(m/s), humidity: 상대습도(%), month: 1~12
+// 체감온도 계산. 식은 기상청 식을 쓰고, 식 고르는 기준은 팀 기준(기온 20°)에 맞춘다.
+// 기상청은 달로 고르지만(5~9월 여름 식), 추위·더위 보정과 체질 요인이 모두 20°로 나뉘어 있어 같은 기준을 쓴다.
+// 20° 이상은 기온·습도, 20° 미만은 기온·바람. 사람 보정은 넣지 않는다.
+// temperature: 기온(°C), windSpeed: 풍속(m/s), humidity: 상대습도(%)
 @Component
 public class FeelsLikeCalculator {
 
@@ -13,9 +14,11 @@ public class FeelsLikeCalculator {
     private static final double WINTER_MIN_WIND = 1.3;
     // 예보 풍속은 m/s, 겨울 식의 풍속은 km/h
     private static final double MPS_TO_KMH = 3.6;
+    // 이 기온 이상이면 여름 식
+    private static final double SUMMER_MIN_TEMP = 20;
 
-    public double calc(double temperature, double windSpeed, double humidity, int month) {
-        if (month >= 5 && month <= 9) {
+    public double calc(double temperature, double windSpeed, double humidity) {
+        if (temperature >= SUMMER_MIN_TEMP) {
             return summer(temperature, humidity);
         }
         return winter(temperature, windSpeed);

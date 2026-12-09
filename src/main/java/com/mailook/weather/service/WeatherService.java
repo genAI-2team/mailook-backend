@@ -105,7 +105,7 @@ public class WeatherService {
         created.setKind(kind);
         created.setBaseAt(baseAt);
         created.setTemperature(temperature);
-        created.setFeelsLike(feelsLikeCalculator.calc(temperature, windSpeed, humidity, at.getMonthValue()));
+        created.setFeelsLike(feelsLikeCalculator.calc(temperature, windSpeed, humidity));
         created.setWindSpeed(windSpeed);
         created.setHumidity(humidity);
         created.setPrecipitationType(reading.getPrecipitationType());
