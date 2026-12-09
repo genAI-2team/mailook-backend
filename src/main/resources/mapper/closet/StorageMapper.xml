@@ -47,11 +47,4 @@
         WHERE user_id = #{userId} AND storage_location_id = #{storageLocationId}
           AND deleted_at IS NULL
     </update>
-
-    <!-- 삭제한 위치에 연결된 옷의 보관 위치를 '지정 없음'으로 바꾼다. -->
-    <update id="clearClothesLocation">
-        UPDATE clothes
-        SET storage_location_id = NULL, updated_at = CURRENT_TIMESTAMP
-        WHERE user_id = #{userId} AND storage_location_id = #{storageLocationId}
-    </update>
 </mapper>

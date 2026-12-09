@@ -29,7 +29,4 @@ public interface StorageLocationDao {
     // 보관 위치의 삭제 시각을 기록하고 변경된 행 수를 반환한다.
     public int delete(@Param("userId") Long userId,
             @Param("storageLocationId") Long storageLocationId);
-
-    // 삭제한 위치에 연결된 옷의 보관 위치 ID를 null로 바꾼다.
-    public int clearClothesLocation(@Param("userId") long userId, @Param("storageLocationId") long storageLocationId);
 }

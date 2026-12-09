@@ -81,4 +81,7 @@ public interface ClothesDao {
 
     // 보관 위치 한 곳의 활성 옷 벌 수. 위치 id가 null이면 지정 없음을 센다.
     long countAtLocation(@Param("userId") long userId, @Param("storageLocationId") Long storageLocationId);
+
+    // 지운 보관 위치에 있던 옷을 지정 없음으로 바꾼다.
+    int clearLocation(@Param("userId") long userId, @Param("storageLocationId") long storageLocationId);
 }

@@ -292,4 +292,11 @@
             </otherwise>
         </choose>
     </select>
+
+    <!-- 지운 보관 위치에 있던 옷을 지정 없음으로 바꾼다. 보관 위치 삭제와 같은 트랜잭션에서 실행한다. -->
+    <update id="clearLocation">
+        UPDATE clothes
+        SET storage_location_id = NULL, updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId} AND storage_location_id = #{storageLocationId}
+    </update>
 </mapper>
