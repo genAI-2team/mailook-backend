@@ -3,6 +3,7 @@ package com.mailook.ai.recommend.dto;
 import java.util.List;
 
 import com.mailook.recommend.dto.LayeringPair;
+import com.mailook.wear.enums.InnerLevel;
 
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -16,4 +17,7 @@ public class OutfitSelection {
     private List<Long> wearClothesIds;
     private List<Long> bringClothesIds;
     private List<LayeringPair> layeringPairs;
+    // innerOptions 안에서 고른 내의 상의·하의 단계
+    private InnerLevel innerTopLevel;
+    private InnerLevel innerBottomLevel;
 }

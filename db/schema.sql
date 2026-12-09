@@ -154,6 +154,8 @@ CREATE TABLE recommendations (
                                  situation VARCHAR(30) NOT NULL CHECK (situation IN ('INDOOR', 'OUTDOOR', 'MOVING', 'FORMAL')),  -- 홈에서 고른 오늘 상황 (wear_records.situation 과 같은 값)
                                  reason TEXT NOT NULL,  -- LLM 추천 이유 (규칙 기반이면 안내 문구)
                                  unwell BOOLEAN NOT NULL DEFAULT FALSE,  -- 추천 때 user_settings.unwell 복사. true 면 기준 온도 -4°, 그날 피드백은 저장하지 않음
+                                 inner_top_level VARCHAR(30) NOT NULL DEFAULT 'NONE' CHECK (inner_top_level IN ('NONE', 'THIN', 'THICK')),  -- 추천이 안내한 내의 상의 단계. 보온 계산에 더했고, '이걸로 입을게요'의 기본값
+                                 inner_bottom_level VARCHAR(30) NOT NULL DEFAULT 'NONE' CHECK (inner_bottom_level IN ('NONE', 'THIN', 'THICK')),  -- 추천이 안내한 내의 하의 단계
                                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP  -- 만든 시각 (자동)
 );
 CREATE INDEX idx_recommendations_user_id_recommend_date ON recommendations (user_id, recommend_date);
@@ -391,6 +393,8 @@ COMMENT ON COLUMN clothes.deleted_at IS '삭제 시각. 지난 기록에는 삭�
 COMMENT ON COLUMN wear_records.recommendation_id IS '추천에서 고른 경우';
 COMMENT ON COLUMN recommendations.reason IS 'LLM 추천 이유';
 COMMENT ON COLUMN recommendations.unwell IS 'P1 "오늘은 몸이 안 좋아요". true 면 기준 온도를 4° 낮춰 계산(한 단계쯤 따뜻하게), 이날 피드백은 저장하지 않음. 병명·증상은 저장하지 않음';
+COMMENT ON COLUMN recommendations.inner_top_level IS '추천이 안내한 내의 상의 단계(NONE/THIN/THICK). 가진 내의와 보온 방식 안에서 고르고, 기준 clo를 보온 계산에 더함. 착용 기록의 기본값';
+COMMENT ON COLUMN recommendations.inner_bottom_level IS '추천이 안내한 내의 하의 단계(NONE/THIN/THICK)';
 COMMENT ON COLUMN recommendation_weathers.seq IS '그날 동선 순서 (1부터)';
 COMMENT ON COLUMN recommendation_weathers.place_id IS '날씨를 받은 장소. 출발·귀가·일정 없는 날은 집, 이동은 도착 장소, 야외 체류는 그 장소';
 COMMENT ON COLUMN recommendation_weathers.required_clo IS '이 시점에 필요한 조합 보온력 = (31 - (체감 - 보정 x 적용 비율)) / (0.155 x 활동량). 바깥 활동량 115, 실내 60 (W/m², ASHRAE 55)';
@@ -455,3 +459,10 @@ COMMENT ON COLUMN uniforms.worn_while_commuting IS 'true 입고 오감 / false �
 -- ALTER TABLE wear_records ADD CONSTRAINT wear_records_inner_top_level_check CHECK (inner_top_level IN ('NONE', 'THIN', 'THICK'));
 -- ALTER TABLE wear_records DROP CONSTRAINT IF EXISTS wear_records_inner_bottom_level_check;
 -- ALTER TABLE wear_records ADD CONSTRAINT wear_records_inner_bottom_level_check CHECK (inner_bottom_level IN ('NONE', 'THIN', 'THICK'));
+-- 12/9 추천 내의 단계
+-- ALTER TABLE recommendations ADD COLUMN IF NOT EXISTS inner_top_level VARCHAR(30) NOT NULL DEFAULT 'NONE';
+-- ALTER TABLE recommendations ADD COLUMN IF NOT EXISTS inner_bottom_level VARCHAR(30) NOT NULL DEFAULT 'NONE';
+-- ALTER TABLE recommendations DROP CONSTRAINT IF EXISTS recommendations_inner_top_level_check;
+-- ALTER TABLE recommendations ADD CONSTRAINT recommendations_inner_top_level_check CHECK (inner_top_level IN ('NONE', 'THIN', 'THICK'));
+-- ALTER TABLE recommendations DROP CONSTRAINT IF EXISTS recommendations_inner_bottom_level_check;
+-- ALTER TABLE recommendations ADD CONSTRAINT recommendations_inner_bottom_level_check CHECK (inner_bottom_level IN ('NONE', 'THIN', 'THICK'));

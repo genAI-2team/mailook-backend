@@ -8,6 +8,8 @@
         <result property="situation" column="situation"/>
         <result property="reason" column="reason"/>
         <result property="unwell" column="unwell"/>
+        <result property="innerTopLevel" column="inner_top_level"/>
+        <result property="innerBottomLevel" column="inner_bottom_level"/>
         <result property="createdAt" column="created_at"/>
     </resultMap>
 
@@ -19,7 +21,8 @@
     </resultMap>
 
     <select id="findLatestByUserIdAndRecommendDate" resultMap="recommendationMap">
-        SELECT recommendation_id, user_id, recommend_date, situation, reason, unwell, created_at
+        SELECT recommendation_id, user_id, recommend_date, situation, reason, unwell,
+               inner_top_level, inner_bottom_level, created_at
         FROM recommendations
         WHERE user_id = #{userId} AND recommend_date = #{recommendDate}
         ORDER BY created_at DESC, recommendation_id DESC
@@ -27,7 +30,8 @@
     </select>
 
     <select id="findByIdAndUserId" resultMap="recommendationMap">
-        SELECT recommendation_id, user_id, recommend_date, situation, reason, unwell, created_at
+        SELECT recommendation_id, user_id, recommend_date, situation, reason, unwell,
+               inner_top_level, inner_bottom_level, created_at
         FROM recommendations
         WHERE recommendation_id = #{recommendationId} AND user_id = #{userId}
     </select>
@@ -35,8 +39,10 @@
     <!-- 재추천도 새 행으로 저장한다. -->
     <insert id="insertRecommendation" useGeneratedKeys="true"
             keyProperty="recommendationId" keyColumn="recommendation_id">
-        INSERT INTO recommendations (user_id, recommend_date, situation, reason, unwell)
-        VALUES (#{userId}, #{recommendDate}, #{situation}, #{reason}, #{unwell})
+        INSERT INTO recommendations (user_id, recommend_date, situation, reason, unwell,
+                                     inner_top_level, inner_bottom_level)
+        VALUES (#{userId}, #{recommendDate}, #{situation}, #{reason}, #{unwell},
+                #{innerTopLevel}, #{innerBottomLevel})
     </insert>
 
     <insert id="insertRecommendationItem">

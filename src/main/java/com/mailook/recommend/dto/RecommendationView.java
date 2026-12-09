@@ -6,6 +6,7 @@ import java.util.List;
 
 import com.mailook.global.enums.Situation;
 import com.mailook.recommend.entity.RecommendationWeather;
+import com.mailook.wear.enums.InnerLevel;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -19,6 +20,9 @@ public class RecommendationView {
     private final LocalDate recommendDate;
     private final Situation situation;
     private final boolean unwell;
+    // 안에 입을 내의 단계(NONE이면 안내하지 않음). 화면의 "안에 입기" 카드에 쓴다
+    private final InnerLevel innerTopLevel;
+    private final InnerLevel innerBottomLevel;
     private final String reason;
     private final LocalDateTime createdAt;
     private final List<RecommendedItem> items;
