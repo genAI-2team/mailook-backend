@@ -144,6 +144,14 @@ public class WearRecordService {
         return wearRecordDao.findHistory(userId, from, today, HISTORY_LIMIT, 0);
     }
 
+    // 지정 날짜에 실제로 입은 코디 1건을 조회한다. 기록이 없으면 null을 반환한다.
+    public WearRecordResponse findByDate(long userId, LocalDate wornDate) {
+        List<WearRecordResponse> records = wearRecordDao.findHistory(
+                userId, wornDate, wornDate, 1, 0);
+
+        return records.isEmpty() ? null : records.getFirst();
+    }
+
     // 본인의 착용 기록 한 건을 조회한다. 없거나 다른 사용자의 기록이면 null을 반환한다.
     // 목록 조회와 달리 최근 3개월 제한은 적용하지 않는다.
     public WearRecord findOwned(long userId, long wearRecordId) {

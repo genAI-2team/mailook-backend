@@ -229,7 +229,7 @@ public class OutdoorMomentService {
         return left.isBefore(right) ? left : right;
     }
 
-    // 이동은 양끝 날씨를 보고, 체감 20° 미만이면 더 추운 곳, 이상이면 더 더운 곳을 그 시점 값으로 쓴다.
+    // 이동 구간 양쪽 장소의 날씨를 조회해, 조회된 날씨를 각각 목록에 담는다.
     private void addTravel(List<OutdoorMoment> moments, Pupdate from, Pupdate to, LocalDateTime at,
             WeatherMoment kind) {
         if (at == null) {
@@ -237,12 +237,12 @@ public class OutdoorMomentService {
         }
         WeatherSnapshot left = read(from, at);
         WeatherSnapshot right = read(to, at);
-        WeatherSnapshot picked = pick(left, right);
-        if (picked == null) {
-            return;
+        if (left != null) {
+            moments.add(toMoment(kind, from.getPlaceId(), left));
         }
-        Long placeId = picked == right ? to.getPlaceId() : from.getPlaceId();
-        moments.add(toMoment(kind, placeId, picked));
+        if (right != null) {
+            moments.add(toMoment(kind, to.getPlaceId(), right));
+        }
     }
 
     // 도착이나 출발이 없으면 건너뛴다. 출발이 도착보다 이르면 도착 다음날로 이미 넘어가 있다.

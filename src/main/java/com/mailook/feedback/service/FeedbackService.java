@@ -29,6 +29,8 @@ import org.springframework.stereotype.Service;
 @Slf4j
 public class FeedbackService {
 
+    private static final int RECOMMENDATION_FEEDBACK_LIMIT = 21;
+
     private final FeedbackDao feedbackDao;
     private final WeatherService weatherService;
     private final OutdoorMomentService outdoorMomentService;
@@ -48,6 +50,14 @@ public class FeedbackService {
         this.warmthCalculator = warmthCalculator;
         this.preferenceService = preferenceService;
         this.feedbackWriter = feedbackWriter;
+    }
+
+    // 추위·더위 성향 판단의 근거로 사용할 최근 피드백을 최신순으로 가져온다.
+    // sensation(추웠음/더웠음), preference(더 따뜻하게/더 가볍게), 메모 등을 그대로 전달한다.
+    // 기록이 없으면 성향을 임의로 단정하지 않고 빈 목록을 반환한다.
+    public List<Feedback> getRecommendationFeedback(Long userId) {
+        List<Feedback> feedbacks = feedbackDao.selectRecentByUser(userId, RECOMMENDATION_FEEDBACK_LIMIT);
+        return feedbacks == null ? List.of() : List.copyOf(feedbacks);
     }
 
     // 착용 기록 하나에 피드백 하나를 남긴다. 이미 있으면 다시 저장하지 않는다.
