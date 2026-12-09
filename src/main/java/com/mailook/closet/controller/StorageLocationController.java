@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.mailook.closet.dto.StorageRequest;
 import com.mailook.closet.dto.StorageResponse;
 import com.mailook.closet.entity.StorageLocation;
+import com.mailook.closet.service.ClothesService;
 import com.mailook.closet.service.StorageLocationService;
 import com.mailook.global.security.LoginUser;
 
@@ -29,6 +30,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class StorageLocationController {
     private final StorageLocationService storageService;
+    private final ClothesService clothesService; // 옷 벌 수는 옷 쪽이 센다.
 
     /** JWT의 userId를 사용해 로그인한 사용자의 활성 보관 위치를 조회한다. */
     @GetMapping
@@ -37,10 +39,10 @@ public class StorageLocationController {
         long ownerId = LoginUser.userId(jwt);
         List<StorageLocation> locations = storageService.findLocations(ownerId);
         List<StorageResponse> responses = new ArrayList<>(locations.size() + 1);
-        responses.add(new StorageResponse(null, null, storageService.countClothes(ownerId, null)));
+        responses.add(new StorageResponse(null, null, clothesService.countAtLocation(ownerId, null)));
         for (StorageLocation location : locations) {
             responses.add(new StorageResponse(location.getStorageLocationId(), location.getName(),
-                    storageService.countClothes(ownerId, location.getStorageLocationId())));
+                    clothesService.countAtLocation(ownerId, location.getStorageLocationId())));
         }
         return responses;
     }
@@ -63,7 +65,7 @@ public class StorageLocationController {
             @AuthenticationPrincipal Jwt jwt) {
         long ownerId = LoginUser.userId(jwt);
         StorageLocation location = storageService.update(ownerId, storageLocationId, request.getName());
-        long count = storageService.countClothes(ownerId, storageLocationId);
+        long count = clothesService.countAtLocation(ownerId, storageLocationId);
         return new StorageResponse(location.getStorageLocationId(), location.getName(), count);
     }
 

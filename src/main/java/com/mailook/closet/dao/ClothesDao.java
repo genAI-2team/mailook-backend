@@ -78,4 +78,10 @@ public interface ClothesDao {
 
     // 선택한 옷과 같은 묶음의 활성 옷에 삭제 시각을 기록한다.
     int delete(@Param("userId") long userId, @Param("clothesId") long clothesId);
+
+    // 보관 위치 한 곳의 활성 옷 벌 수. 위치 id가 null이면 지정 없음을 센다.
+    long countAtLocation(@Param("userId") long userId, @Param("storageLocationId") Long storageLocationId);
+
+    // 지운 보관 위치에 있던 옷을 지정 없음으로 바꾼다.
+    int clearLocation(@Param("userId") long userId, @Param("storageLocationId") long storageLocationId);
 }

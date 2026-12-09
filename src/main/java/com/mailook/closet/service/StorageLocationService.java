@@ -14,9 +14,11 @@ import com.mailook.global.exception.ErrorCode;
 @Service
 public class StorageLocationService {
     private final StorageLocationDao storageDao;
+    private final ClothesService clothesService; // 옷 테이블 변경은 옷 쪽이 맡는다.
 
-    public StorageLocationService(StorageLocationDao storageDao) {
+    public StorageLocationService(StorageLocationDao storageDao, ClothesService clothesService) {
         this.storageDao = storageDao;
+        this.clothesService = clothesService;
     }
 
     /** 사용자의 보관 위치를 등록하고 저장된 줄을 반환한다. */
@@ -43,10 +45,6 @@ public class StorageLocationService {
         return location;
     }
 
-    public long countClothes(long userId, Long storageLocationId) {
-        return storageDao.countClothesAtLocation(userId, storageLocationId);
-    }
-
     public StorageLocation find(long userId, Long storageLocationId) {
         if (storageLocationId == null) {
             return null;
@@ -66,7 +64,7 @@ public class StorageLocationService {
             throw new BusinessException(ErrorCode.STORAGE_LOCATION_NOT_FOUND, null);
         }
         // 옷의 storage_location_id를 null로 바꿔 '지정 없음'에 표시되게 한다.
-        storageDao.clearClothesLocation(userId, storageLocationId);
+        clothesService.clearLocation(userId, storageLocationId);
     }
 
     // 앞뒤 공백을 제거하고 길이를 검사한다.

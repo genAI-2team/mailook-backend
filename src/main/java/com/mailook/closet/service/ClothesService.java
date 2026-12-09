@@ -107,6 +107,16 @@ public class ClothesService {
                 && PHOTO_KEY_SUFFIX.matcher(key.substring(prefix.length())).matches();
     }
 
+    // 보관 위치 한 곳의 옷 벌 수. 위치 id가 null이면 지정 없음이다.
+    public long countAtLocation(long userId, Long storageLocationId) {
+        return clothesDao.countAtLocation(userId, storageLocationId);
+    }
+
+    // 지운 보관 위치에 있던 옷을 지정 없음으로 바꾼다. 보관 위치 삭제 트랜잭션 안에서 부른다.
+    public void clearLocation(long userId, long storageLocationId) {
+        clothesDao.clearLocation(userId, storageLocationId);
+    }
+
     // 이 옷과 같은 묶음의 모든 벌(등록 순). 상세 화면이 벌 수와 벌별 위치를 보여줄 때 쓴다.
     public List<Clothes> findGroupPieces(long userId, long clothesId) {
         return clothesDao.findGroupPieces(userId, clothesId);

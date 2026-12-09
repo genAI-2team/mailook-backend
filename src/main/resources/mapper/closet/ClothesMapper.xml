@@ -276,4 +276,27 @@
           AND COALESCE(c.same_group_id, c.clothes_id) = COALESCE(selected.same_group_id, selected.clothes_id)
           AND c.deleted_at IS NULL
     </update>
+
+    <!-- 보관 위치 한 곳의 활성 옷 벌 수. 위치가 없으면 지정 없음을 센다. -->
+    <select id="countAtLocation" resultType="long">
+        SELECT COUNT(*)
+        FROM clothes
+        WHERE user_id = #{userId}
+          AND deleted_at IS NULL
+        <choose>
+            <when test="storageLocationId == null">
+                AND storage_location_id IS NULL
+            </when>
+            <otherwise>
+                AND storage_location_id = #{storageLocationId}
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 지운 보관 위치에 있던 옷을 지정 없음으로 바꾼다. 보관 위치 삭제와 같은 트랜잭션에서 실행한다. -->
+    <update id="clearLocation">
+        UPDATE clothes
+        SET storage_location_id = NULL, updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId} AND storage_location_id = #{storageLocationId}
+    </update>
 </mapper>
