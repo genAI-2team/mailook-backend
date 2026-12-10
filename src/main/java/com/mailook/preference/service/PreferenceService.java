@@ -132,7 +132,7 @@ public class PreferenceService {
     }
 
     // 보정 설정.
-    // type: COLD 또는 HEAT. 추위는 덜 탐 -4 / 비슷 0 / 더 탐 +4, 더위는 덜 탐 +4 / 비슷 0 / 더 탐 -4의 보정이 들어간다.
+    // type: COLD 또는 HEAT. 추위는 덜 탐 -2 / 비슷 0 / 더 탐 +2, 더위는 덜 탐 +2 / 비슷 0 / 더 탐 -2의 보정이 들어간다.
     // 테이블을 세개 수정하므로 정합성을 위해 @Transactional 처리
     @Transactional
     public void resetOffset(Long userId, String type, SensitivityLevel sensitivity) {
@@ -301,18 +301,18 @@ public class PreferenceService {
     private int initialOffset(String type, SensitivityLevel sensitivity) {
         if ("COLD".equals(type)) {
             if (sensitivity == SensitivityLevel.LESS) {
-                return -4;
+                return -2;
             }
             if (sensitivity == SensitivityLevel.MORE) {
-                return 4;
+                return 2;
             }
             return 0;
         }
         if (sensitivity == SensitivityLevel.LESS) {
-            return 4;
+            return 2;
         }
         if (sensitivity == SensitivityLevel.MORE) {
-            return -4;
+            return -2;
         }
         return 0;
     }

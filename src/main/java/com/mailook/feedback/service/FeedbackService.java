@@ -15,6 +15,9 @@ import com.mailook.place.service.RouteService;
 import com.mailook.preference.service.PreferenceService;
 import com.mailook.recommend.entity.Recommendation;
 import com.mailook.recommend.entity.RecommendationWeather;
+import com.mailook.recommend.service.RecommendationQueryService;
+import com.mailook.wear.entity.WearRecord;
+import com.mailook.wear.service.WearRecordService;
 import com.mailook.warmth.service.WarmthCalculator;
 import com.mailook.weather.dto.OutdoorMoment;
 import com.mailook.weather.entity.WeatherSnapshot;
@@ -38,11 +41,14 @@ public class FeedbackService {
     private final WarmthCalculator warmthCalculator;
     private final PreferenceService preferenceService;
     private final FeedbackWriter feedbackWriter;
+    private final WearRecordService wearRecordService;
+    private final RecommendationQueryService recommendationQueryService;
 
     public FeedbackService(FeedbackDao feedbackDao, WeatherService weatherService,
             OutdoorMomentService outdoorMomentService, RouteService routeService,
             WarmthCalculator warmthCalculator, PreferenceService preferenceService,
-            FeedbackWriter feedbackWriter) {
+            FeedbackWriter feedbackWriter, WearRecordService wearRecordService,
+            RecommendationQueryService recommendationQueryService) {
         this.feedbackDao = feedbackDao;
         this.weatherService = weatherService;
         this.outdoorMomentService = outdoorMomentService;
@@ -50,6 +56,8 @@ public class FeedbackService {
         this.warmthCalculator = warmthCalculator;
         this.preferenceService = preferenceService;
         this.feedbackWriter = feedbackWriter;
+        this.wearRecordService = wearRecordService;
+        this.recommendationQueryService = recommendationQueryService;
     }
 
     // 추위·더위 성향 판단의 근거로 사용할 최근 피드백을 최신순으로 가져온다.
@@ -63,25 +71,27 @@ public class FeedbackService {
     // 착용 기록 하나에 피드백 하나를 남긴다. 이미 있으면 다시 저장하지 않는다.
     // 관측 날씨 조회는 저장 트랜잭션 밖에서 한다. 실패하면 예보 스냅샷으로 저장한다.
     public Feedback save(Feedback feedback, List<ClothesTagChange> clothesTags) {
-        if (!feedbackDao.existsOwnedWearRecord(feedback.getUserId(), feedback.getWearRecordId())) {
+        WearRecord wearRecord = wearRecordService.findOwned(feedback.getUserId(), feedback.getWearRecordId());
+        if (wearRecord == null) {
             throw new BusinessException(ErrorCode.WEAR_RECORD_NOT_FOUND, null);
         }
         if (feedbackDao.existsByWearRecordId(feedback.getWearRecordId())) {
             throw new BusinessException(ErrorCode.FEEDBACK_ALREADY_EXISTS, null);
         }
-        Recommendation recommendation = feedbackDao.selectRecommendationByWear(
-                feedback.getUserId(), feedback.getWearRecordId());
+        Recommendation recommendation = wearRecord.getRecommendationId() == null
+                ? null
+                : recommendationQueryService.findOwned(feedback.getUserId(), wearRecord.getRecommendationId());
         // 몸 상태가 안 좋은 날은 추천이 있는 경우에만 저장하지 않는다.
         if (recommendation != null && recommendation.isUnwell()) {
             return null;
         }
-        List<Double> clos = feedbackDao.selectClosByWearRecord(feedback.getWearRecordId());
-        if (clos == null || clos.isEmpty()) {
+        List<Double> clos = wearRecordService.findClos(wearRecord.getWearRecordId());
+        if (clos.isEmpty()) {
             throw new BusinessException(ErrorCode.FEEDBACK_CLO_MISSING, null);
         }
 
         Baseline baseline = recommendation == null
-                ? directBaseline(feedback)
+                ? directBaseline(feedback, wearRecord.getWornDate())
                 : recommendationBaseline(recommendation);
         if (baseline == null) {
             throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
@@ -95,10 +105,11 @@ public class FeedbackService {
     }
 
     private Baseline recommendationBaseline(Recommendation recommendation) {
-        RecommendationWeather deciding = feedbackDao.selectDecidingWeather(recommendation.getRecommendationId());
+        RecommendationWeather deciding = recommendationQueryService.findDecidingWeather(
+                recommendation.getUserId(), recommendation.getRecommendationId());
         WeatherSnapshot forecast = deciding == null || deciding.getWeatherSnapshotId() == null
                 ? null
-                : feedbackDao.selectForecastSnapshot(deciding.getWeatherSnapshotId());
+                : weatherService.findById(deciding.getWeatherSnapshotId());
         if (deciding == null || deciding.getMoment() == null || deciding.getPlaceId() == null
                 || forecast == null || forecast.getForecastAt() == null || forecast.getWeatherSnapshotId() == null) {
             return null;
@@ -107,8 +118,7 @@ public class FeedbackService {
     }
 
     // 추천이 없는 날. 그날 바깥 시점을 만들고, 추천과 같은 규칙으로 기준 시점 하나를 고른다.
-    private Baseline directBaseline(Feedback feedback) {
-        LocalDate wornDate = feedbackDao.selectWornDate(feedback.getUserId(), feedback.getWearRecordId());
+    private Baseline directBaseline(Feedback feedback, LocalDate wornDate) {
         if (wornDate == null) {
             return null;
         }

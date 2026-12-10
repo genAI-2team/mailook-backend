@@ -12,7 +12,11 @@ import com.mailook.feedback.dao.FeedbackDao;
 import com.mailook.feedback.entity.Feedback;
 import com.mailook.feedback.enums.WeatherFactor;
 import com.mailook.feedback.service.DeviationCalculator;
+import com.mailook.warmth.service.InnerClo;
 import com.mailook.warmth.service.WarmthCalculator;
+import com.mailook.wear.entity.WearRecord;
+import com.mailook.wear.service.WearRecordService;
+import com.mailook.weather.service.WeatherService;
 import com.mailook.preference.dao.PreferenceDao;
 import com.mailook.preference.dao.PreferenceHistoryDao;
 import com.mailook.preference.dao.PreferenceTraitDao;
@@ -52,11 +56,14 @@ public class PreferenceSummaryService {
     private final DeviationCalculator deviationCalculator;
     private final WarmthCalculator warmthCalculator;
     private final PreferenceSummaryWriter writer;
+    private final WearRecordService wearRecordService;
+    private final WeatherService weatherService;
 
     public PreferenceSummaryService(PreferenceDao preferenceDao, PreferenceHistoryDao preferenceHistoryDao,
                                     PreferenceTraitDao preferenceTraitDao, FeedbackDao feedbackDao,
                                     PreferenceSummaryCaller caller, DeviationCalculator deviationCalculator,
-                                    WarmthCalculator warmthCalculator, PreferenceSummaryWriter writer) {
+                                    WarmthCalculator warmthCalculator, PreferenceSummaryWriter writer,
+                                    WearRecordService wearRecordService, WeatherService weatherService) {
         this.preferenceDao = preferenceDao;
         this.preferenceHistoryDao = preferenceHistoryDao;
         this.preferenceTraitDao = preferenceTraitDao;
@@ -65,6 +72,8 @@ public class PreferenceSummaryService {
         this.deviationCalculator = deviationCalculator;
         this.warmthCalculator = warmthCalculator;
         this.writer = writer;
+        this.wearRecordService = wearRecordService;
+        this.weatherService = weatherService;
     }
 
     // 트랜잭션이 아니다. 읽기, 후보, LLM 호출은 여기서 하고 저장만 writer로 넘긴다.
@@ -160,6 +169,10 @@ public class PreferenceSummaryService {
         addItem(items, sensitivityItem(rows, "humid_sensitivity", preference.getHumidSensitivity(), since.humid(), WeatherFactor.HUMID, snapshots));
         addItem(items, sensitivityItem(rows, "sun_sensitivity", preference.getSunSensitivity(), since.sun(), WeatherFactor.SUN, snapshots));
         SummaryCandidates.preferSensitivity(items);
+        for (SummaryItem item : items) {
+            item.setLocked(locked(preference, item.getField()));
+        }
+        SummaryCandidates.keepLocked(items);
 
         if (items.isEmpty() && feedbacks.isEmpty()) {
             log.info("요약 입력 없음 userId={} reason=피드백과 후보 없음", userId);
@@ -209,6 +222,18 @@ public class PreferenceSummaryService {
         }
     }
 
+    // 사용자가 직접 바꾼 항목만 잠겨 있다.
+    private static boolean locked(Preference preference, String field) {
+        return switch (field) {
+            case "cold_offset" -> preference.isColdOffsetLocked();
+            case "heat_offset" -> preference.isHeatOffsetLocked();
+            case "wind_sensitivity" -> preference.isWindLocked();
+            case "humid_sensitivity" -> preference.isHumidLocked();
+            case "sun_sensitivity" -> preference.isSunLocked();
+            default -> false;
+        };
+    }
+
     // 통과한 추위·더위만 후보를 만든다. 3건 이상이면 중앙값으로 연다.
     private SummaryItem offsetItem(List<Feedback> rows, String field, int current, LocalDateTime since,
             Map<Long, WeatherSnapshot> snapshots, Map<Long, List<Double>> outfitClos) {
@@ -227,7 +252,7 @@ public class PreferenceSummaryService {
             if (snapshot == null || !SummaryInputs.inOffsetWindow(snapshot.getFeelsLike(), type)) {
                 continue;
             }
-            List<Double> clos = cachedOutfitClos(row.getWearRecordId(), outfitClos);
+            List<Double> clos = cachedOutfitClos(row.getUserId(), row.getWearRecordId(), outfitClos);
             if (clos.isEmpty()) {
                 continue;
             }
@@ -317,24 +342,29 @@ public class PreferenceSummaryService {
         if (snapshots.containsKey(weatherSnapshotId)) {
             return snapshots.get(weatherSnapshotId);
         }
-        WeatherSnapshot snapshot = feedbackDao.selectForecastSnapshot(weatherSnapshotId);
+        // 날씨 스냅샷은 날씨 도메인이 읽는다.
+        WeatherSnapshot snapshot = weatherService.findById(weatherSnapshotId);
         snapshots.put(weatherSnapshotId, snapshot);
         return snapshot;
     }
 
     // 같은 착용 기록의 옷 clo를 이번 요약 안에서 다시 읽지 않는다.
-    // 입은 옷 clo가 없으면 빈 목록이다.
-    // TODO: 내의 단계는 착용 기록 쪽에서 받은 뒤에 옷 clo에 더한다. 그 전에는 입은 옷 clo만 쓴다.
-    private List<Double> cachedOutfitClos(Long wearRecordId, Map<Long, List<Double>> outfitClos) {
+    // 본인 기록이 아니면 빈 목록이다. 옷 clo에 내의 단계 clo를 더한다.
+    private List<Double> cachedOutfitClos(Long userId, Long wearRecordId, Map<Long, List<Double>> outfitClos) {
         if (outfitClos.containsKey(wearRecordId)) {
             return outfitClos.get(wearRecordId);
         }
-        List<Double> worn = feedbackDao.selectClosByWearRecord(wearRecordId);
-        if (worn == null || worn.isEmpty()) {
+        if (userId == null || wearRecordId == null) {
             outfitClos.put(wearRecordId, List.of());
             return List.of();
         }
-        List<Double> outfit = new ArrayList<>(worn);
+        WearRecord wearRecord = wearRecordService.findOwned(userId, wearRecordId);
+        if (wearRecord == null) {
+            outfitClos.put(wearRecordId, List.of());
+            return List.of();
+        }
+        List<Double> outfit = new ArrayList<>(wearRecordService.findClos(wearRecordId));
+        InnerClo.append(outfit, wearRecord.getInnerTopLevel(), wearRecord.getInnerBottomLevel());
         outfitClos.put(wearRecordId, outfit);
         return outfit;
     }

@@ -1,12 +1,16 @@
 package com.mailook.feedback.service;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import com.mailook.closet.service.ClothesService;
 import com.mailook.feedback.dao.FeedbackDao;
 import com.mailook.feedback.dto.FeedbackCreateRequest.ClothesTagChange;
 import com.mailook.feedback.entity.Feedback;
 import com.mailook.global.exception.BusinessException;
 import com.mailook.global.exception.ErrorCode;
 import com.mailook.preference.service.PreferenceService;
+import com.mailook.wear.service.WearRecordService;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,10 +22,15 @@ public class FeedbackWriter {
 
     private final FeedbackDao feedbackDao;
     private final PreferenceService preferenceService;
+    private final WearRecordService wearRecordService;
+    private final ClothesService clothesService;
 
-    public FeedbackWriter(FeedbackDao feedbackDao, PreferenceService preferenceService) {
+    public FeedbackWriter(FeedbackDao feedbackDao, PreferenceService preferenceService,
+            WearRecordService wearRecordService, ClothesService clothesService) {
         this.feedbackDao = feedbackDao;
         this.preferenceService = preferenceService;
+        this.wearRecordService = wearRecordService;
+        this.clothesService = clothesService;
     }
 
     @Transactional
@@ -32,15 +41,25 @@ public class FeedbackWriter {
             throw new BusinessException(ErrorCode.FEEDBACK_ALREADY_EXISTS, e);
         }
         insertChildren(feedback);
-        replaceWornClothesTags(clothesTags);
+        replaceWornClothesTags(feedback.getUserId(), feedback.getWearRecordId(), clothesTags);
         preferenceService.increaseFeedbackCount(feedback.getUserId());
         return feedback;
     }
 
-    // TODO: 이 착용 기록의 옷인지는 착용 기록 쪽에서 확인한 뒤에 태그를 바꾼다.
-    private void replaceWornClothesTags(List<ClothesTagChange> clothesTags) {
+    // 이 기록에 있는 옷만 상황 태그를 바꾼다. tags가 null이면 그 옷은 그대로 둔다.
+    private void replaceWornClothesTags(long userId, long wearRecordId, List<ClothesTagChange> clothesTags) {
         if (clothesTags == null || clothesTags.isEmpty()) {
             return;
+        }
+        Set<Long> wornIds = new HashSet<>(wearRecordService.findClothesIds(wearRecordId));
+        for (ClothesTagChange change : clothesTags) {
+            if (change == null || change.getTags() == null) {
+                continue;
+            }
+            if (change.getClothesId() == null || !wornIds.contains(change.getClothesId())) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "착용 기록에 없는 옷입니다.", null);
+            }
+            clothesService.replaceTags(userId, change.getClothesId(), change.getTags());
         }
     }
 
