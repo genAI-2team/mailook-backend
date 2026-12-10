@@ -130,6 +130,7 @@ public class WeatherController {
         }
         response.setHome(toPoint(summary.home));
         response.setPeak(toPoint(summary.peak));
+        response.setConditions(summary.conditions.stream().map(Enum::name).toList());
         return response;
     }
 
