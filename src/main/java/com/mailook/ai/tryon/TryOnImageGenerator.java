@@ -60,9 +60,10 @@ public class TryOnImageGenerator {
                 얼굴, 자세, 체형, 배경은 그대로 두고 옷의 색과 무늬를 살려 자연스럽게 겹쳐 입혀 주세요.
                 결과는 사진 한 장으로 만들어 주세요.
                 """);
-        // 응답을 스트리밍하도록 요청하고 중간 이미지 개수는 3장으로 지정합니다.
+        // 응답을 스트리밍하도록 요청합니다.
+        // [2026-12-10] 중간 이미지는 화면에서 쓰지 않아 0장으로 바꿈(전: 3장). 생성·수신 시간과 비용을 줄인다.
         form.part("stream", "true");
-        form.part("partial_images", "3");
+        form.part("partial_images", "0");
         form.part("output_format", "png");
         // 지시문의 '첫 번째 전신 사진'이 실제 첫 번째 파일과 일치하도록 목록 순서대로 첨부합니다.
         for (int index = 0; index < photos.size(); index++) {

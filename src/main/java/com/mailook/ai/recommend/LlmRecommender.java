@@ -307,12 +307,13 @@ public class LlmRecommender {
             오늘 강수와 동선에 적합한 소지품(CARRY_ITEM)과 액세서리(ACCESSORY)를 가장 먼저 고른다.
             두 카테고리에서 적합한 아이템이 부족할 때 아우터(OUTER)를 보완적으로 고른다.
             추천 가능한 카테고리는 CARRY_ITEM, ACCESSORY, OUTER뿐이다. 상의(TOP)는 추천하지 않는다.
-            selectedTopsAndOuters는 이미 입기로 확정한 옷이다. 후보에는 이 옷과 같은 묶음이 제외되어 있다.
+            selectedWear는 이미 입기로 확정한 옷이다. 후보에는 이 옷들과 같은 옷·같은 묶음이 모두 제외되어 있다.
             아우터의 보온력은 clo를 참고하되 직접 보온 계산을 하거나 값을 바꾸지 않는다.
-            보관 상태와 동일 아이템 보유 수량은 판단하지 않는다. 액세서리는 착용 결과와 중복되어도 된다.
+            보관 상태와 동일 아이템 보유 수량은 판단하지 않는다.
             후보에 없는 아이템·특성·날씨를 만들어내지 않는다.
             서로 다른 clothesId와 서로 다른 sameGroupId를 고른다. sameGroupId가 null이면 clothesId가 묶음 ID다.
             reason은 각 아이템을 챙길 이유를 띄어쓰기와 문장부호를 포함해 120자 이내로 작성한다.
+            reason에는 기온·체감온도의 구체적인 숫자를 쓰지 않고 '추운 아침', '강한 바람', '비 예보'처럼 단어로 설명한다.
             JSON 객체 하나만 반환한다.
             {"items":[{"clothesId":1,"reason":"챙길 이유"},{"clothesId":2,"reason":"챙길 이유"}]}
             """;

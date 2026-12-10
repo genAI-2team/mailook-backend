@@ -66,23 +66,21 @@ public class BringItemService {
      * snapshots: 각 바깥 시점의 상세 날씨(강수 형태 포함)
      * seasons: 기존 코디 추천의 기준 시점별 계절 분류
      * situation: 사용자가 요청한 오늘 상황 또는 장소 환경으로 추론한 기본 상황
-     * selectedTopsAndOuters: 옷 추천에서 확정된 상의·아우터의 ID, 묶음 ID, 카테고리, 보온력.
-     *                      같은 옷이나 같은 묶음의 다른 벌을 아이템에서 중복 추천하지 않을 때 사용한다.
+     * selectedWear: 옷 추천에서 입기로 확정한 옷 전체의 ID, 묶음 ID, 카테고리, 보온력.
+     *               같은 옷이나 같은 묶음의 다른 벌을 아이템에서 중복 추천하지 않을 때 사용한다.
      */
     public BringItemData prepare(TodayRoute route, List<OutdoorMoment> moments,
             Map<Integer, WeatherSnapshot> snapshots, List<MomentSeason> seasons,
-            Situation situation, List<SelectedClothes> selectedTopsAndOuters) {
+            Situation situation, List<SelectedClothes> selectedWear) {
         return new BringItemData(route, List.copyOf(moments), Map.copyOf(snapshots),
-                List.copyOf(seasons), situation, List.copyOf(selectedTopsAndOuters));
+                List.copyOf(seasons), situation, List.copyOf(selectedWear));
     }
 
+    // [2026-12-10] 입기로 한 옷과 같은 옷이거나 같은 묶음이면 분류와 상관없이 후보에서 뺀다(전: 아우터만 확인).
     public boolean isDuplicate(Clothes candidate, BringItemData data) {
-        if (candidate.getCategory() != ClothesCategory.OUTER) {
-            return false;
-        }
         Long groupId = candidate.getSameGroupId() == null
                 ? candidate.getClothesId() : candidate.getSameGroupId();
-        return data.getSelectedTopsAndOuters().stream().anyMatch(selected -> {
+        return data.getSelectedWear().stream().anyMatch(selected -> {
             Long selectedGroupId = selected.getSameGroupId() == null
                     ? selected.getClothesId() : selected.getSameGroupId();
             return selected.getClothesId().equals(candidate.getClothesId())
@@ -154,7 +152,7 @@ public class BringItemService {
             log.info("[아이템 추천] 후보 판단 clothesId={}, name={}, category={}, result={}",
                     item.getClothesId(), item.getName(), item.getCategory(),
                     !categoryAllowed ? "제외: 추천 대상 카테고리 아님"
-                            : isDuplicate(item, data) ? "제외: 착용 아우터와 같은 옷 또는 묶음"
+                            : isDuplicate(item, data) ? "제외: 입기로 한 옷과 같은 옷 또는 묶음"
                             : !RuleRecommender.isSeasonAllowed(item, selectedSeason)
                                     ? "제외: 추천 계절에 맞지 않는 계절 용도" : "LLM 후보 포함");
         }

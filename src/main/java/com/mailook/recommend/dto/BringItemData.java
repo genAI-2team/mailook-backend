@@ -20,5 +20,5 @@ public class BringItemData {
     private final Map<Integer, WeatherSnapshot> snapshots;
     private final List<MomentSeason> seasons;
     private final Situation situation;
-    private final List<SelectedClothes> selectedTopsAndOuters;
+    private final List<SelectedClothes> selectedWear;
 }
