@@ -12,6 +12,7 @@ import com.mailook.place.enums.PlaceEnvironment;
 import com.mailook.place.enums.PlaceType;
 import com.mailook.weather.dto.OutdoorMoment;
 import com.mailook.weather.entity.WeatherSnapshot;
+import com.mailook.weather.enums.WeatherCondition;
 import com.mailook.weather.enums.WeatherKind;
 import org.springframework.stereotype.Service;
 
@@ -20,6 +21,10 @@ import org.springframework.stereotype.Service;
 public class OutdoorMomentService {
 
     private static final double SPLIT_TEMP = 20;
+    // 일교차 큼: 기온 차 10° 이상. 바람: 기상청 기준으로 9m/s 이상 '강한 바람', 14m/s 이상 강풍(주의보).
+    private static final double BIG_RANGE_TEMP = 10;
+    private static final double STRONG_WIND_SPEED = 9;
+    private static final double GALE_SPEED = 14;
 
     private final WeatherService weatherService;
 
@@ -121,6 +126,7 @@ public class OutdoorMomentService {
             }
             summary.cold = daytime.stream().anyMatch(point -> point.snapshot.getFeelsLike() < SPLIT_TEMP);
             summary.home = extreme(daytime, summary.cold);
+            summary.conditions = conditions(daytime);
             return summary;
         }
 
@@ -155,7 +161,36 @@ public class OutdoorMomentService {
         summary.cold = (summary.home != null && summary.home.snapshot.getFeelsLike() < SPLIT_TEMP)
                 || candidates.stream().anyMatch(point -> point.snapshot.getFeelsLike() < SPLIT_TEMP);
         summary.peak = extreme(candidates, summary.cold);
+        List<Point> all = new ArrayList<>(homePoints);
+        all.addAll(candidates);
+        summary.conditions = conditions(all);
         return summary;
+    }
+
+    // [2026-12-10] 날씨 요약 태그. 띠에 쓰인 시점들(집 출발·활동 장소, 나갈 곳 없는 날은 집 낮 12~18시)만 본다.
+    // 일교차는 그 시점들의 기온(체감 아님) 최고·최저 차, 바람은 그 시점들 중 가장 센 풍속으로 정한다.
+    private List<WeatherCondition> conditions(List<Point> points) {
+        List<WeatherCondition> conditions = new ArrayList<>();
+        if (points.isEmpty()) {
+            return conditions;
+        }
+        double min = Double.MAX_VALUE;
+        double max = -Double.MAX_VALUE;
+        double wind = 0;
+        for (Point point : points) {
+            min = Math.min(min, point.snapshot.getTemperature());
+            max = Math.max(max, point.snapshot.getTemperature());
+            wind = Math.max(wind, point.snapshot.getWindSpeed());
+        }
+        if (max - min >= BIG_RANGE_TEMP) {
+            conditions.add(WeatherCondition.BIG_TEMPERATURE_RANGE);
+        }
+        if (wind >= GALE_SPEED) {
+            conditions.add(WeatherCondition.GALE);
+        } else if (wind >= STRONG_WIND_SPEED) {
+            conditions.add(WeatherCondition.STRONG_WIND);
+        }
+        return conditions;
     }
 
     private void addPoint(List<Point> points, Pupdate place, LocalDateTime at, String kind) {
@@ -190,6 +225,7 @@ public class OutdoorMomentService {
         public boolean cold;
         public Point home;
         public Point peak;
+        public List<WeatherCondition> conditions = new ArrayList<>();
     }
 
     // 장소·시각·그때의 예보 한 점

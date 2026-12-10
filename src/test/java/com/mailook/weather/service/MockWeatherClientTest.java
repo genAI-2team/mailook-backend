@@ -25,7 +25,7 @@ class MockWeatherClientTest {
         WeatherReading late = at(client, morning, afternoon, WeatherKind.FORECAST);
 
         assertTrue(early.getWindSpeed() >= 1.3);
-        assertTrue(feelsLike.calc(early.getTemperature(), early.getWindSpeed(), early.getHumidity(), 1) < 0);
+        assertTrue(feelsLike.calc(early.getTemperature(), early.getWindSpeed(), early.getHumidity()) < 0);
         assertTrue(early.getTemperature() < late.getTemperature());
         assertEquals(early, at(client, morning, morning, WeatherKind.FORECAST));
     }
@@ -37,7 +37,7 @@ class MockWeatherClientTest {
         LocalDateTime afternoon = LocalDateTime.of(2026, 7, 15, 15, 0);
 
         WeatherReading reading = at(client, afternoon, afternoon, WeatherKind.FORECAST);
-        double feels = feelsLike.calc(reading.getTemperature(), reading.getWindSpeed(), reading.getHumidity(), 7);
+        double feels = feelsLike.calc(reading.getTemperature(), reading.getWindSpeed(), reading.getHumidity());
 
         assertTrue(reading.getHumidity() >= 70);
         assertTrue(feels > 28 && feels < 36);

@@ -4,6 +4,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
+import com.mailook.global.exception.BusinessException;
+import com.mailook.global.exception.ErrorCode;
 import com.mailook.weather.dao.WeatherSnapshotDao;
 import com.mailook.weather.dto.WeatherReading;
 import com.mailook.weather.entity.WeatherSnapshot;
@@ -46,8 +48,16 @@ public class WeatherService {
         if (latest != null && baseAt.equals(latest.getBaseAt())) {
             return latest;
         }
+        // 예보는 발표일 전날 0시보다 이른 시각이 어떤 발표에도 없다(기상청 단기예보·모의 모두).
+        // 저장해 둔 값이 있으면 그걸 쓰고, 없으면 기상청을 부르지 않고 422로 돌려준다.
+        if (kind == WeatherKind.FORECAST && forecastAt.isBefore(baseAt.toLocalDate().minusDays(1).atStartOfDay())) {
+            if (latest != null) {
+                return latest;
+            }
+            throw new BusinessException(ErrorCode.WEATHER_UNAVAILABLE, null);
+        }
         if (weatherClient == null) {
-            throw new IllegalStateException("weather.client=kma 인데 기상청 호출은 아직 연결하지 않았습니다.");
+            throw new IllegalStateException("weather.client 값에 맞는 날씨 구현이 없습니다(kma 또는 mock).");
         }
 
         List<WeatherReading> readings;
@@ -94,7 +104,7 @@ public class WeatherService {
                     nx, ny, forecastAt, kind, latest.getBaseAt());
             return latest;
         }
-        throw new IllegalStateException("이 발표에 요청한 시각이 없습니다.");
+        throw new BusinessException(ErrorCode.WEATHER_UNAVAILABLE, "그 시각의 날씨가 이번 발표에 없어요.", null);
     }
 
     private WeatherSnapshot store(int nx, int ny, WeatherKind kind, LocalDateTime baseAt, WeatherReading reading) {
