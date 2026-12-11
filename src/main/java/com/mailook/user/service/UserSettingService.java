@@ -30,7 +30,14 @@ public class UserSettingService {
     @Transactional
     public void insert(UserSetting userSetting) {
         if (userSettingDao.selectByUserId(userSetting.getUserId()) != null) {
-            throw new BusinessException(ErrorCode.CONFLICT, "기본 설정이 이미 있어요. 수정으로 바꿔 주세요.", null);
+            // [2026-12-11] 기본 설정만 있고 성향 줄이 없는 계정(예전 데이터)은 이번 답으로 설정을 고치고 성향 줄을 채운다.
+            // 홈이 성향 404로 이 단계에 보내는데 409만 돌려주면 가입을 끝낼 방법이 없다. 둘 다 있으면 수정으로 보낸다.
+            if (preferenceService.exists(userSetting.getUserId())) {
+                throw new BusinessException(ErrorCode.CONFLICT, "기본 설정이 이미 있어요. 수정으로 바꿔 주세요.", null);
+            }
+            userSettingDao.update(userSetting);
+            preferenceService.create(userSetting.getUserId(), userSetting.getColdSensitivity(), userSetting.getHeatSensitivity());
+            return;
         }
         userSettingDao.insert(userSetting);
         preferenceService.create(userSetting.getUserId(), userSetting.getColdSensitivity(), userSetting.getHeatSensitivity());
