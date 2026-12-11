@@ -80,6 +80,21 @@ public final class SummaryCandidates {
         return item;
     }
 
+    // 사용자가 직접 고친 항목은 코드 제안을 유지로 바꾼다. 후보는 그대로 둔다.
+    public static void keepLocked(List<SummaryItem> items) {
+        if (items == null) {
+            return;
+        }
+        for (SummaryItem item : items) {
+            if (item == null || !item.isLocked()) {
+                continue;
+            }
+            item.setCodeSuggestion("keep");
+            String reason = item.getCodeReason() == null ? "" : item.getCodeReason();
+            item.setCodeReason(reason + ", 사용자가 직접 고친 값이라 유지 제안");
+        }
+    }
+
     // 같은 방향이고 근거가 기준 이상 겹치면 민감도 제안은 두고 보정 제안만 유지로 바꾼다.
     public static void preferSensitivity(List<SummaryItem> items) {
         if (items == null) {

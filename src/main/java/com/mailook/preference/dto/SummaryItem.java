@@ -17,6 +17,8 @@ public class SummaryItem {
     private String codeSuggestion;
     private String codeReason;
     private List<Long> evidence = new ArrayList<>();
+    // 사용자가 직접 고친 값이면 true. 프롬프트 JSON에 넣는다.
+    private boolean locked;
     // 로그용. 프롬프트 JSON에는 넣지 않는다.
     @JsonIgnore
     private int overlapCount;

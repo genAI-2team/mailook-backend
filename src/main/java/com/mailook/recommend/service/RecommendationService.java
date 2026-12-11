@@ -261,15 +261,14 @@ public class RecommendationService {
     private RecommendationView generate(Long userId, RecommendationOptions options, List<Long> previousWearIds) {
         RecommendationContext context = collectContext(userId, options);
         CalculatedOutfit selected = selectOutfit(context, previousWearIds);
-        List<SelectedClothes> selectedTopsAndOuters = selected.getOutfit().getWear().stream()
-                .filter(item -> item.getCategory() == ClothesCategory.TOP
-                        || item.getCategory() == ClothesCategory.OUTER)
+        // [2026-12-10] 입기로 한 옷 전체를 넘겨, 챙겨 가면 좋은 것 후보에서 코드로 뺀다(전: 상의·아우터만).
+        List<SelectedClothes> selectedWear = selected.getOutfit().getWear().stream()
                 .map(item -> new SelectedClothes(item.getClothesId(), item.getSameGroupId(),
                         item.getCategory(), item.getClo()))
                 .toList();
         BringItemData bringItemData = bringItemService.prepare(
                 context.getData().getRoute(), context.getData().getMoments(), context.getSnapshots(),
-                context.getData().getMomentSeasons(), context.getSituation(), selectedTopsAndOuters);
+                context.getData().getMomentSeasons(), context.getSituation(), selectedWear);
         // 설명과 선택형 아이템 추천은 서로의 결과가 필요 없어 같이 진행한다. 아이템 추천은 실패해도 빈 목록을 돌려준다.
         CompletableFuture<SuggestedItems> suggestionsFuture = CompletableFuture
                 .supplyAsync(() -> bringItemService.recommendSuggestedItems(userId, bringItemData));
