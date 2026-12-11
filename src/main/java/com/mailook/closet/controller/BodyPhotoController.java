@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.mailook.closet.dto.ReferencePhoto;
 import com.mailook.closet.dto.TryOnRequest;
 import com.mailook.closet.service.BodyPhotoService;
+import com.mailook.global.exception.BusinessException;
 import com.mailook.global.security.LoginUser;
 
 import lombok.extern.slf4j.Slf4j;
@@ -52,6 +53,8 @@ public class BodyPhotoController {
         writer.println("{\"type\":\"started\"}");
         writer.flush();
         try {
+            // [2026-12-11] 사람이 아닌 전신 사진, 옷이 아닌 옷 사진이면 생성하지 않고 이유를 알린다.
+            service.checkPhotos(photos);
             byte[] image = service.generateRender(photos, index -> {
                 writer.println("{\"type\":\"partial\",\"index\":" + index + "}");
                 // checkError()는 이 줄을 보내고 연결 오류가 있는지 확인합니다.
@@ -62,6 +65,10 @@ public class BodyPhotoController {
             // 이미지 바이트를 JSON에 담을 수 있도록 Base64 문자열로 바꿉니다.
             String encodedImage = Base64.getEncoder().encodeToString(image);
             writer.println("{\"type\":\"completed\",\"image\":\"" + encodedImage + "\"}");
+        } catch (BusinessException exception) {
+            log.info("착용 이미지 생성 거절: {}", exception.getMessage());
+            // 메시지는 서비스가 정한 문장이라 따옴표가 없다. 화면이 이 문장을 그대로 보여 준다.
+            writer.println("{\"type\":\"error\",\"message\":\"" + exception.getMessage() + "\"}");
         } catch (RuntimeException | IOException exception) {
             log.warn("착용 이미지 생성 실패: {}", exception.getClass().getSimpleName());
             // 이미 응답을 보내기 시작했으므로 실패도 JSON 한 줄로 알립니다.
