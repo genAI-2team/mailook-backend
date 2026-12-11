@@ -12,6 +12,8 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 
 import com.mailook.ai.tryon.TryOnImageGenerator;
+import com.mailook.ai.tryon.TryOnPhotoChecker;
+import com.mailook.ai.tryon.dto.TryOnPhotoCheck;
 import com.mailook.closet.dto.ReferencePhoto;
 import com.mailook.global.exception.BusinessException;
 import com.mailook.global.exception.ErrorCode;
@@ -20,10 +22,12 @@ import com.mailook.global.exception.ErrorCode;
 public class BodyPhotoService {
     private final ClothesService clothes;
     private final TryOnImageGenerator generator;
+    private final TryOnPhotoChecker checker;
 
-    public BodyPhotoService(ClothesService clothes, TryOnImageGenerator generator) {
+    public BodyPhotoService(ClothesService clothes, TryOnImageGenerator generator, TryOnPhotoChecker checker) {
         this.clothes = clothes;
         this.generator = generator;
+        this.checker = checker;
     }
 
     // 이미지 생성에 필요한 전신 사진과 옷 사진을 순서대로 모읍니다.
@@ -50,6 +54,22 @@ public class BodyPhotoService {
             photos.add(new ReferencePhoto(getPhotoType(photo, true), photo));
         }
         return photos;
+    }
+
+    // [2026-12-11] 생성 전에 사진을 확인한다. 전신 사진이 사람이 아니거나 옷이 아닌 옷 사진이 있으면 생성하지 않는다.
+    // 얼굴이 잘리거나 가려진 사진은 몸이 사람으로 보이면 통과한다.
+    public void checkPhotos(List<ReferencePhoto> photos) {
+        TryOnPhotoCheck check = checker.check(photos);
+        if (!Boolean.TRUE.equals(check.getPerson())) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "사람이 보이는 전신 사진을 올려 주세요.", null);
+        }
+        // 1번(전신 사진)이나 범위 밖 번호는 무시한다.
+        boolean notClothing = check.getNotClothing() != null && check.getNotClothing().stream()
+                .anyMatch(number -> number != null && number >= 2 && number <= photos.size());
+        if (notClothing) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE,
+                    "옷이 아닌 사진으로 등록된 옷이 있어요. 옷장에서 사진을 바꿔 주세요.", null);
+        }
     }
 
     // 준비한 사진을 이미지 생성기에 전달합니다. 중간 결과가 오면 onPartial로 순번을 알립니다.
