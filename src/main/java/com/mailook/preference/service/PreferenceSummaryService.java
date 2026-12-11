@@ -31,7 +31,6 @@ import com.mailook.weather.entity.WeatherSnapshot;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.retry.TransientAiException;
 import org.springframework.dao.DataAccessException;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.ResourceAccessException;
 
@@ -77,9 +76,9 @@ public class PreferenceSummaryService {
     }
 
     // 트랜잭션이 아니다. 읽기, 후보, LLM 호출은 여기서 하고 저장만 writer로 넘긴다.
-    // 피드백 저장 응답은 이 호출을 기다리지 않는다.
+    // [2026-12-11] 비동기는 FeedbackFollowUpService가 맡는다. 요약 뒤에 다음 날 추천을 이어 만들려고 이 메서드는 동기로 바꿨다.
+    // 피드백 저장 응답은 여전히 이 호출을 기다리지 않는다.
     // 읽기부터 저장까지를 한 시도로 보고, 일시적 오류면 5초, 15초 뒤에 처음부터 다시 한다.
-    @Async("preferenceTaskExecutor")
     public void summarize(Long userId) {
         if (userId == null) {
             return;

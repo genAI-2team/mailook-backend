@@ -14,5 +14,7 @@ public class SelectedClothes {
     private final Long clothesId;
     private final Long sameGroupId;
     private final ClothesCategory category;
+    // [2026-12-11] 세부 종류(머플러·장갑 등). 같은 종류의 다른 물건을 또 권하지 않게 쓴다.
+    private final String subType;
     private final BigDecimal clo;
 }

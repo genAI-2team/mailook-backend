@@ -1,7 +1,6 @@
 package com.mailook.place.service;
 
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -36,25 +35,15 @@ public class RouteService {
         this.pupdateDao = pupdateDao;
     }
 
-    // [변경 전 — 2026-12-04] Controller에서 JWT의 사용자 ID를 추출해 오늘 동선 조회를 호출했다.
-    // [변경 후 — 2026-12-04] 내부 추천·분석 서비스가 대상 userId만 전달한다. JWT·HTTP 요청은 사용하지 않는다.
-    // 사용 예: TodayRoute route = routeService.getTodayRoute(userId);
-    // 한국 날짜로 장소·요일을 조회해 정렬하며, LLM 전달은 이 서비스를 호출하는 업무 서비스가 담당한다.
-    public TodayRoute getTodayRoute(Long userId) {
-        return getTodayRoute(userId, (List<Long>) null);
-    }
-
-    // [2026-12-08] 오늘 동선. placeIds가 null이면 요일 기본값, 있으면 그 활동 장소들로 만든다(빈 목록이면 집만).
-    // 추천 다시 받기와 동선 바꾸기 창의 미리보기가 이 메서드를 쓴다.
-    public TodayRoute getTodayRoute(Long userId, List<Long> placeIds) {
-        LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
-        // [변경 전 — 2026-12-04] 도착 시각순 장소 목록만 반환했다.
-        // return new TodayRoute(today, dayOf(today), getTodayRoute(userId, today));
-        // [변경 후 — 2026-12-04] 집 출발·귀가 및 활동 장소 도착·출발을 각각 시간순 이벤트로 만든다.
-        List<Pupdate> places = getRoute(userId, today, placeIds);
+    // [2026-12-11] 날짜 하루의 동선(장소와 시간순 이벤트). 오늘 동선이면 부르는 쪽이 오늘 날짜를 넘긴다.
+    // 예전 getTodayRoute(userId, placeIds)가 안에서 오늘로 고정하던 것을 날짜를 받도록 바꿨다. 다음 날 추천을 미리 만들 때 쓴다.
+    // placeIds가 null이면 그 요일 기본값, 있으면 그 활동 장소들로 만든다(빈 목록이면 집만).
+    // 추천 생성과 동선 바꾸기 창의 미리보기가 이 메서드를 쓴다. 장소 목록만 필요하면 getRoute를 쓴다.
+    public TodayRoute getDayRoute(Long userId, LocalDate date, List<Long> placeIds) {
+        List<Pupdate> places = getRoute(userId, date, placeIds);
         List<String> warnings = new ArrayList<>();
         List<RouteEvent> timeline = buildTimeline(places, warnings);
-        return new TodayRoute(today, dayOf(today), places, timeline, warnings);
+        return new TodayRoute(date, dayOf(date), places, timeline, warnings);
     }
 
     // [2026-12-04] 시간은 같은 날짜의 LocalTime으로 비교한다. 자정을 넘는 일정은 추정하지 않고 경고한다.
@@ -109,12 +98,6 @@ public class RouteService {
             return;
         }
         events.add(new RouteEvent(time, action, place.getPlaceId(), place.getName(), place.getPlaceType()));
-    }
-
-    // [2026-12-04] 날짜 지정 메서드는 내부 서비스에서 특정 날짜의 동선을 계산할 때 재사용한다.
-    // DAO는 public.places의 본인·미삭제 장소와 public.place_schedules의 활성 요일만 읽는다.
-    public List<Pupdate> getTodayRoute(Long userId, LocalDate date) {
-        return getRoute(userId, date, null);
     }
 
     // [2026-12-08] '오늘 동선 바꾸기' 후보. 등록한 활동 장소 전부를 도착 시각 순으로 주고, 그날 원래 가는 곳인지 표시한다.

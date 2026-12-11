@@ -26,6 +26,7 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 
 import com.mailook.ai.recommend.LlmRecommender;
+import com.mailook.ai.recommend.dto.BringReason;
 import com.mailook.ai.recommend.dto.OutfitExplanation;
 import com.mailook.ai.recommend.dto.OutfitSelection;
 import com.mailook.ai.recommend.RecommendDecisionChat;
@@ -143,10 +144,22 @@ public class RecommendationService {
         return saved == null ? null : readView(userId, saved);
     }
 
-    // 새 추천과 새벽 배치는 같은 생성 흐름을 사용한다. 기존 추천을 수정하지 않는다.
-    public RecommendationView createRecommendation(Long userId, RecommendationOptions options) {
-        requireNotWorn(userId);
-        return generate(userId, options, List.of());
+    // 새 추천과 미리 만드는 다음 날 추천은 같은 생성 흐름을 사용한다. 기존 추천을 수정하지 않는다.
+    // [2026-12-11] 추천 날짜를 받는다. 화면에서 만드는 추천은 오늘 날짜를 넘긴다.
+    public RecommendationView createRecommendation(Long userId, LocalDate date, RecommendationOptions options) {
+        requireNotWorn(userId, date);
+        return generate(userId, date, options, List.of());
+    }
+
+    // [2026-12-11] 피드백 저장 뒤 다음 날 추천을 미리 만든다. 아침에 열면 조회만 남아 기다리지 않는다.
+    // 지난 날짜이거나, 그날 추천·착용 기록이 이미 있으면 만들지 않는다(피드백을 다음 날 늦게 쓴 경우 등).
+    // 몸 상태는 사용자 설정을 그대로 쓴다(끌 때까지 유지되고 다음 날 아침에 다시 묻는다). 상황은 장소로 정한다.
+    // 당일 아침에 몸 상태나 상황을 바꾸면 화면의 '상황이 바뀌었어요' 흐름으로 다시 추천한다.
+    public void prepareRecommendation(Long userId, LocalDate date) {
+        if (date.isBefore(LocalDate.now(SEOUL))) return;
+        if (recommendationDao.findLatestByUserIdAndRecommendDate(userId, date) != null) return;
+        if (wearRecordService.exists(userId, date)) return;
+        generate(userId, date, new RecommendationOptions(null, null, null), List.of());
     }
 
     // 본인의 이전 추천을 확인한 뒤, 입는 옷의 구성이 달라진 새 버전을 만든다.
@@ -156,12 +169,12 @@ public class RecommendationService {
         if (!LocalDate.now(SEOUL).equals(previous.getRecommendDate())) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "오늘 추천만 다른 조합으로 바꿀 수 있습니다.", null);
         }
-        requireNotWorn(userId);
+        requireNotWorn(userId, previous.getRecommendDate());
         List<Long> previousWearIds = recommendationDao
                 .findItemsByRecommendationIdAndUserId(recommendationId, userId).stream()
                 .filter(item -> item.getRole() == ItemRole.WEAR).map(RecommendationItem::getClothesId).toList();
-        return generate(userId, new RecommendationOptions(previous.getSituation(), previous.isUnwell(), null),
-                previousWearIds);
+        return generate(userId, previous.getRecommendDate(),
+                new RecommendationOptions(previous.getSituation(), previous.isUnwell(), null), previousWearIds);
     }
 
     // "이걸로 입을게요". 오늘 본인 추천을 착용 기록으로 저장한다. 그 뒤로 그날 추천은 새로 만들지 않는다.
@@ -223,6 +236,7 @@ public class RecommendationService {
                 .filter(item -> item.getClo() != null)
                 .filter(item -> !groupId(item).equals(groupId(target)) && !otherGroups.contains(groupId(item)))
                 .filter(item -> seasonAllowed(item, season))
+                .filter(item -> !RuleRecommender.isHomeOnly(clothesService.findTags(item)))
                 .sorted(Comparator.comparingDouble((Clothes item) -> Math.abs(item.getClo().doubleValue() - targetClo))
                         .thenComparing(Clothes::getClothesId))
                 .forEach(item -> byGroup.putIfAbsent(groupId(item), item));
@@ -251,20 +265,21 @@ public class RecommendationService {
         return RuleRecommender.isSeasonAllowed(item, season);
     }
 
-    // 오늘 착용 기록이 있으면(추천을 골랐거나 직접 기록한 날) 그날 추천은 확정이라 새로 만들지 않는다.
-    private void requireNotWorn(Long userId) {
-        if (wearRecordService.exists(userId, LocalDate.now(SEOUL))) {
+    // 그날 착용 기록이 있으면(추천을 골랐거나 직접 기록한 날) 그날 추천은 확정이라 새로 만들지 않는다.
+    private void requireNotWorn(Long userId, LocalDate date) {
+        if (wearRecordService.exists(userId, date)) {
             throw new BusinessException(ErrorCode.CONFLICT, "오늘 입을 옷을 이미 골랐어요. 오늘 추천은 더 만들지 않습니다.", null);
         }
     }
 
-    private RecommendationView generate(Long userId, RecommendationOptions options, List<Long> previousWearIds) {
-        RecommendationContext context = collectContext(userId, options);
+    private RecommendationView generate(Long userId, LocalDate date, RecommendationOptions options,
+            List<Long> previousWearIds) {
+        RecommendationContext context = collectContext(userId, date, options);
         CalculatedOutfit selected = selectOutfit(context, previousWearIds);
         // [2026-12-10] 입기로 한 옷 전체를 넘겨, 챙겨 가면 좋은 것 후보에서 코드로 뺀다(전: 상의·아우터만).
         List<SelectedClothes> selectedWear = selected.getOutfit().getWear().stream()
                 .map(item -> new SelectedClothes(item.getClothesId(), item.getSameGroupId(),
-                        item.getCategory(), item.getClo()))
+                        item.getCategory(), item.getSubType(), item.getClo()))
                 .toList();
         BringItemData bringItemData = bringItemService.prepare(
                 context.getData().getRoute(), context.getData().getMoments(), context.getSnapshots(),
@@ -296,7 +311,7 @@ public class RecommendationService {
     public RecommendationData collectRecommendationData(Long userId, int nx, int ny, LocalDateTime forecastAt,
             List<Double> outfitClos, List<Double> innerClos, List<Double> indoorTemps,
             double coldOffset, double heatOffset, boolean unwell) {
-        return collectContext(userId, new RecommendationOptions(null, unwell, null)).getData();
+        return collectContext(userId, LocalDate.now(SEOUL), new RecommendationOptions(null, unwell, null)).getData();
     }
 
     @Getter
@@ -313,12 +328,12 @@ public class RecommendationService {
         private final List<InnerLevel> innerBottomOptions;
     }
 
-    private RecommendationContext collectContext(Long userId, RecommendationOptions options) {
+    private RecommendationContext collectContext(Long userId, LocalDate date, RecommendationOptions options) {
         if (options == null) options = new RecommendationOptions(null, null, null);
         // 빈 목록은 기존처럼 요일 기본 동선을 사용하고, 선택한 장소는 요일과 관계없이 조회한다.
         List<Long> todayPlaceIds = options.getTodayPlaceIds();
         if (todayPlaceIds != null && todayPlaceIds.isEmpty()) todayPlaceIds = null;
-        TodayRoute route = selectRoute(routeService.getTodayRoute(userId, todayPlaceIds), todayPlaceIds);
+        TodayRoute route = selectRoute(routeService.getDayRoute(userId, date, todayPlaceIds), todayPlaceIds);
         Pupdate departure = route.places().getFirst();
         List<Pupdate> destinations = route.places().stream()
                 .filter(place -> place.getPlaceType() == PlaceType.ACTIVITY).toList();
@@ -360,9 +375,15 @@ public class RecommendationService {
                 : null;
         // 기준 시점 판단 → 계절·옷 후보 필터링 → 레이어링 판단 순서로 진행한다.
         var temperatureChoice = temperaturePrompt == null ? null : recommendDecisionChat.chooseTemperature(temperaturePrompt);
-        List<Clothes> clothes = clothesService.findAll(userId, null, StorageStatus.AVAILABLE, Integer.MAX_VALUE, 0);
+        // [2026-12-11] 홈웨어(집 태그만 있는 옷)는 밖에 입고 나갈 옷이 아니라 후보에서 뺀다.
+        List<Clothes> clothes = new ArrayList<>();
         Map<Long, List<OccasionTag>> tags = new HashMap<>();
-        for (Clothes item : clothes) tags.put(item.getClothesId(), clothesService.findTags(item));
+        for (Clothes item : clothesService.findAll(userId, null, StorageStatus.AVAILABLE, Integer.MAX_VALUE, 0)) {
+            List<OccasionTag> itemTags = clothesService.findTags(item);
+            if (RuleRecommender.isHomeOnly(itemTags)) continue;
+            clothes.add(item);
+            tags.put(item.getClothesId(), itemTags);
+        }
         WearRecordResponse yesterday = wearRecordService.findByDate(userId, route.date().minusDays(1));
         RecommendationData data = ruleRecommender.prepare(route, firstSnapshot, moments, settings, unwell,
                 target, preference, activeTraits, preferenceService.getTraits(userId, true),
@@ -645,8 +666,12 @@ public class RecommendationService {
         for (Clothes item : selected.getOutfit().getWear()) {
             saveItem(recommendation.getRecommendationId(), item.getClothesId(), ItemRole.WEAR, null);
         }
+        // [2026-12-11] 조합의 챙겨 갈 것은 코디 설명 LLM이 쓴 이유를 함께 저장한다. 없으면 null(화면이 기본 문구).
+        Map<Long, String> bringReasons = explanation.getBringReasons().stream()
+                .collect(Collectors.toMap(BringReason::getClothesId, BringReason::getReason, (first, second) -> first));
         for (Clothes item : selected.getOutfit().getBring()) {
-            saveItem(recommendation.getRecommendationId(), item.getClothesId(), ItemRole.BRING, null);
+            saveItem(recommendation.getRecommendationId(), item.getClothesId(), ItemRole.BRING,
+                    bringReasons.get(item.getClothesId()));
         }
         for (OutdoorMoment moment : context.getData().getMoments()) {
             var calculated = selected.getWarmth().getMoments().stream()

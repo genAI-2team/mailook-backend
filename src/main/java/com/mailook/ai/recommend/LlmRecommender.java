@@ -1,6 +1,7 @@
 package com.mailook.ai.recommend;
 
 import com.mailook.ai.recommend.dto.OutfitSelection;
+import com.mailook.ai.recommend.dto.BringReason;
 import com.mailook.ai.recommend.dto.OutfitExplanation;
 import com.mailook.ai.recommend.dto.ItemRecommendations;
 import java.util.LinkedHashMap;
@@ -39,6 +40,8 @@ public class LlmRecommender {
     // 옷 추천 LLM
     private static final Logger log = LoggerFactory.getLogger(LlmRecommender.class);
     private static final int MAX_EXPLANATION_LENGTH = 300;
+    // 챙겨 갈 것 이유. 따로 제안하는 아이템(BringItemService)과 같은 120자.
+    private static final int MAX_BRING_REASON_LENGTH = 120;
     private static final int MAX_EXPLANATION_ATTEMPTS = 3;
 
     private static final String OUTFIT_INSTRUCTIONS = """
@@ -99,8 +102,11 @@ public class LlmRecommender {
             inner의 상의·하의 단계가 NONE이 아니면 어떤 내의(얇은/두꺼운 내의 상의·하의)를 안에 입는지 reason에 함께 말한다.
             실제 보온력이 필요 보온력과 차이가 나거나 indoorOk가 false이면 완벽히 적합하다고 단정하지 않는다.
             옷 이름에 없는 색상·핏, 입력에 없는 햇빛의 세기 등을 만들어내지 않는다.
+            bring이 있으면 bringReasons에 bring의 옷마다 clothesId와 그 물건을 챙기면 좋은 이유를 하나씩 쓴다.
+            이유는 띄어쓰기와 문장부호를 포함해 120자 이내의 한 문장으로, 기온·체감온도 숫자 없이 단어로 설명한다.
+            bring에 없는 옷 ID는 쓰지 않는다. bring이 비어 있으면 bringReasons는 빈 배열이다.
             JSON 객체 하나만 반환한다.
-            {"reason":"오늘 코디 설명"}
+            {"reason":"오늘 코디 설명","bringReasons":[{"clothesId":3,"reason":"챙기면 좋은 이유"}]}
             """;
 
     private final ChatClient recommendChatClient;
@@ -175,7 +181,7 @@ public class LlmRecommender {
                     innerTop, innerBottom, correction);
             String reason = result.getReason().strip();
             if (reason.length() <= MAX_EXPLANATION_LENGTH) {
-                return new OutfitExplanation(reason);
+                return new OutfitExplanation(reason, bringReasons(result.getBringReasons(), outfit));
             }
             correction = "이전 설명이 %d자로 300자를 초과했습니다. 내용을 자르거나 말줄임표로 생략하지 말고, "
                     .formatted(reason.length()) + "공백과 문장부호를 포함해 300자 이내의 완결된 설명을 새로 작성하세요.";
@@ -201,6 +207,22 @@ public class LlmRecommender {
         }
     }
 
+    // [2026-12-11] 조합의 BRING에 해당하고 1~120자인 이유만 남긴다. 같은 옷은 처음 것만 쓴다.
+    // 빠진 BRING은 이유 없이 저장되고 화면이 기본 문구를 보여 준다.
+    private List<BringReason> bringReasons(List<BringReason> proposed, ValidatedOutfit outfit) {
+        if (proposed == null) return List.of();
+        java.util.Set<Long> bringIds = outfit.getBring().stream().map(Clothes::getClothesId)
+                .collect(Collectors.toSet());
+        Map<Long, BringReason> valid = new LinkedHashMap<>();
+        for (BringReason item : proposed) {
+            if (item == null || item.getClothesId() == null || !bringIds.contains(item.getClothesId())) continue;
+            String text = item.getReason() == null ? "" : item.getReason().strip();
+            if (text.isEmpty() || text.length() > MAX_BRING_REASON_LENGTH) continue;
+            valid.putIfAbsent(item.getClothesId(), new BringReason(item.getClothesId(), text));
+        }
+        return List.copyOf(valid.values());
+    }
+
     // LLM 설명을 받지 못했을 때의 기본 안내. 레이어링, 내의, 실내 적합 여부만 덧붙인다.
     private OutfitExplanation defaultExplanation(ValidatedOutfit outfit, WarmthResult warmth,
             InnerLevel innerTop, InnerLevel innerBottom) {
@@ -216,7 +238,8 @@ public class LlmRecommender {
             reason += " %s를 안에 입어 주세요.".formatted(inner);
         if (!warmth.isIndoorOk())
             reason += " 실내에서는 겉옷을 조절하며 몸의 느낌을 확인해 주세요.";
-        return new OutfitExplanation(reason);
+        // 기본 안내에는 챙겨 갈 것 이유가 없다.
+        return new OutfitExplanation(reason, List.of());
     }
 
     // "얇은 내의 상의와 두꺼운 내의 하의"처럼 입을 내의만 이어 붙인다. 둘 다 NONE이면 빈 문자열이다.

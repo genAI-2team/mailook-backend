@@ -3,11 +3,11 @@ package com.mailook.feedback.controller;
 import com.mailook.feedback.dto.FeedbackCreateRequest;
 import com.mailook.feedback.dto.FeedbackCreateResponse;
 import com.mailook.feedback.entity.Feedback;
+import com.mailook.feedback.service.FeedbackFollowUpService;
 import com.mailook.feedback.service.FeedbackService;
 import com.mailook.global.exception.BusinessException;
 import com.mailook.global.security.LoginUser;
 import com.mailook.global.exception.ErrorCode;
-import com.mailook.preference.service.PreferenceSummaryService;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -21,11 +21,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class FeedbackController {
 
     private final FeedbackService feedbackService;
-    private final PreferenceSummaryService preferenceSummaryService;
+    private final FeedbackFollowUpService feedbackFollowUpService;
 
-    public FeedbackController(FeedbackService feedbackService, PreferenceSummaryService preferenceSummaryService) {
+    public FeedbackController(FeedbackService feedbackService, FeedbackFollowUpService feedbackFollowUpService) {
         this.feedbackService = feedbackService;
-        this.preferenceSummaryService = preferenceSummaryService;
+        this.feedbackFollowUpService = feedbackFollowUpService;
     }
 
     // 로그인한 사용자의 착용 기록에 피드백을 남긴다.
@@ -56,7 +56,8 @@ public class FeedbackController {
         }
         feedback.setMemo(memo);
         Feedback saved = feedbackService.save(feedback, request.getClothesTags());
-        preferenceSummaryService.summarize(feedback.getUserId());
+        // [2026-12-11] 체질 요약과 다음 날 추천 미리 만들기를 비동기로 이어서 한다. 응답은 기다리지 않는다.
+        feedbackFollowUpService.afterSave(feedback.getUserId(), feedback.getWearRecordId());
         return toResponse(saved);
     }
 

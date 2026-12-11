@@ -42,6 +42,13 @@
                     notNullColumn="clothes_id">
             <id property="clothesId" column="clothes_id"/>
             <result property="name" column="clothes_name"/>
+            <!--
+                [2026-12-11] 그 옷 묶음의 상황 태그. 태그는 묶음 대표(같은 묶음 ID, 없으면 옷 ID)에 붙는다.
+                태그가 없으면(일상) 빈 목록이다.
+            -->
+            <collection property="tags" ofType="com.mailook.closet.enums.OccasionTag" notNullColumn="clothes_tag">
+                <result column="clothes_tag"/>
+            </collection>
 
         </collection>
 
@@ -113,7 +120,8 @@
             SELECT DISTINCT ON (i.wear_record_id, COALESCE(c.same_group_id, c.clothes_id))
                    i.wear_record_id,
                    c.clothes_id,
-                   c.name AS clothes_name
+                   c.name AS clothes_name,
+                   COALESCE(c.same_group_id, c.clothes_id) AS tag_owner_id
 
             <!--
                 선택한 기록에 연결된 실제 옷을 찾고, 옷의 소유자도 같은지 확인한다.
@@ -138,6 +146,7 @@
                r.inner_bottom_level,
                c.clothes_id,
                c.clothes_name,
+               tag.tag AS clothes_tag,
                f.preference AS feedback_preference,
                f.memo AS feedback_memo,
                f.sensation AS feedback_sensation,
@@ -152,6 +161,8 @@
         -->
         LEFT JOIN worn_clothes c
             ON c.wear_record_id = r.wear_record_id
+        LEFT JOIN clothes_occasion_tags tag
+            ON tag.clothes_id = c.tag_owner_id
 
         <!--
             해당 기록에 달린 본인의 피드백과 선택한 부위·상황을 가져온다.
@@ -184,6 +195,7 @@
         -->
         ORDER BY r.worn_date DESC, r.wear_record_id DESC,
                  c.clothes_id,
+                 tag.tag,
                  parts.body_part,
                  contexts.day_context
     </select>

@@ -60,7 +60,6 @@ public class BringItemService {
     /**
      * RecommendationService가 수집한 데이터를 받아 아이템 추천용으로 묶는다.
      * 후보 조회·중복 제외 후 LlmRecommender에 추천 판단을 맡길 때 사용한다.
-     *
      * route: 오늘 장소·일정 기반 동선
      * moments: 동선에서 만들어진 바깥 날씨 확인 시점
      * snapshots: 각 바깥 시점의 상세 날씨(강수 형태 포함)
@@ -77,14 +76,19 @@ public class BringItemService {
     }
 
     // [2026-12-10] 입기로 한 옷과 같은 옷이거나 같은 묶음이면 분류와 상관없이 후보에서 뺀다(전: 아우터만 확인).
+    // [2026-12-11] 분류와 세부 종류가 같은 물건도 뺀다(머플러를 두르는데 다른 머플러를 권하지 않게).
+    // 세부 종류가 비어 있으면 같은 종류인지 알 수 없어 빼지 않는다.
     public boolean isDuplicate(Clothes candidate, BringItemData data) {
         Long groupId = candidate.getSameGroupId() == null
                 ? candidate.getClothesId() : candidate.getSameGroupId();
+        String subType = candidate.getSubType() == null ? "" : candidate.getSubType().strip();
         return data.getSelectedWear().stream().anyMatch(selected -> {
             Long selectedGroupId = selected.getSameGroupId() == null
                     ? selected.getClothesId() : selected.getSameGroupId();
+            boolean sameKind = !subType.isEmpty() && selected.getCategory() == candidate.getCategory()
+                    && selected.getSubType() != null && subType.equals(selected.getSubType().strip());
             return selected.getClothesId().equals(candidate.getClothesId())
-                    || selectedGroupId.equals(groupId);
+                    || selectedGroupId.equals(groupId) || sameKind;
         });
     }
 
@@ -143,6 +147,8 @@ public class BringItemService {
                         || item.getCategory() == ClothesCategory.OUTER)
                 .filter(item -> !isDuplicate(item, data))
                 .filter(item -> RuleRecommender.isSeasonAllowed(item, selectedSeason))
+                // [2026-12-11] '집' 태그만 있는 물건은 집에서만 쓰는 것이라 챙겨 갈 후보에서 뺀다.
+                .filter(item -> !RuleRecommender.isHomeOnly(clothesService.findTags(item)))
                 .toList();
         log.info("[아이템 추천] 후보 수집 userId={}, ownedCount={}, candidateCount={}",
                 userId, owned.size(), candidates.size());
@@ -152,7 +158,7 @@ public class BringItemService {
             log.info("[아이템 추천] 후보 판단 clothesId={}, name={}, category={}, result={}",
                     item.getClothesId(), item.getName(), item.getCategory(),
                     !categoryAllowed ? "제외: 추천 대상 카테고리 아님"
-                            : isDuplicate(item, data) ? "제외: 입기로 한 옷과 같은 옷 또는 묶음"
+                            : isDuplicate(item, data) ? "제외: 입기로 한 옷과 같은 옷·묶음·종류"
                             : !RuleRecommender.isSeasonAllowed(item, selectedSeason)
                                     ? "제외: 추천 계절에 맞지 않는 계절 용도" : "LLM 후보 포함");
         }

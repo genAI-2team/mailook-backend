@@ -122,7 +122,7 @@ CREATE TABLE clothes (
 -- 옷의 상황 태그. 없으면 일상복. LLM 맥락으로만 쓰고 코드로 거르지 않음
 CREATE TABLE clothes_occasion_tags (
                                        clothes_id BIGINT NOT NULL,  -- FK clothes
-                                       tag VARCHAR(30) NOT NULL CHECK (tag IN ('OUTING', 'WORK', 'SPORTS', 'FORMAL')),  -- OUTING 외출복 / WORK 출근용 / SPORTS 운동복 / FORMAL 격식 있는 자리
+                                       tag VARCHAR(30) NOT NULL CHECK (tag IN ('HOME', 'OUTING', 'WORK', 'SPORTS', 'FORMAL')),  -- HOME 홈웨어(이것만 있으면 추천 제외) / OUTING 외출복 / WORK 출근용 / SPORTS 운동복 / FORMAL 격식 있는 자리
                                        PRIMARY KEY (clothes_id, tag)
 );
 

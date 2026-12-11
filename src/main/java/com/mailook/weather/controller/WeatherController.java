@@ -63,7 +63,7 @@ public class WeatherController {
         if (date == null) {
             date = now.toLocalDate();
         }
-        List<Pupdate> route = routeService.getTodayRoute(userId, date);
+        List<Pupdate> route = routeService.getRoute(userId, date, null);
         List<OutdoorMoment> moments = outdoorMomentService.build(userId, date, route);
         if (moments == null || moments.isEmpty()) {
             return List.of();
