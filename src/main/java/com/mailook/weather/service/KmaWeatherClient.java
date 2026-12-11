@@ -178,8 +178,9 @@ public class KmaWeatherClient implements WeatherClient {
         JsonNode header = root.path("response").path("header");
         String code = header.path("resultCode").asText();
         if (!"00".equals(code)) {
-            throw new IllegalStateException("기상청 오류 resultCode=%s resultMsg=%s %s".formatted(
-                    code, header.path("resultMsg").asText(), head(text)));
+            // [2026-12-11] 어느 격자·발표에서 났는지 알 수 있게 요청 값을 같이 남긴다(인증키는 넣지 않음).
+            throw new IllegalStateException("기상청 오류 resultCode=%s resultMsg=%s operation=%s nx=%d ny=%d base=%s %s".formatted(
+                    code, header.path("resultMsg").asText(), operation, nx, ny, base, head(text)));
         }
         return root.path("response").path("body");
     }

@@ -206,6 +206,12 @@ public class RuleRecommender {
 
         // 추천 데이터와 후보 목록 준비
 
+        // [2026-12-11] 홈웨어만인 옷('집' 태그 하나뿐). 추천·바꾸기·챙겨 갈 것 후보에서 뺀다.
+        // 집과 외출 등이 같이 붙은 옷은 밖에서도 입으니 남긴다.
+        public static boolean isHomeOnly(List<OccasionTag> tags) {
+                return tags != null && tags.size() == 1 && tags.getFirst() == OccasionTag.HOME;
+        }
+
         // 양말·액세서리·신발은 추천 기준 계절과 반대되는 계절 용도를 제외한다.
         public static boolean isSeasonAllowed(Clothes clothes, SeasonGroup season) {
                 boolean target = clothes.getCategory() == ClothesCategory.SOCKS

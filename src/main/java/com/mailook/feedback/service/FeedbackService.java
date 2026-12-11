@@ -122,7 +122,7 @@ public class FeedbackService {
         if (wornDate == null) {
             return null;
         }
-        List<Pupdate> route = routeService.getTodayRoute(feedback.getUserId(), wornDate);
+        List<Pupdate> route = routeService.getRoute(feedback.getUserId(), wornDate, null);
         List<OutdoorMoment> moments = outdoorMomentService.build(feedback.getUserId(), wornDate, route);
         if (moments == null || moments.isEmpty()) {
             return null;

@@ -1,6 +1,8 @@
 package com.mailook.recommend.controller;
 
 import com.mailook.recommend.dto.RecommendationData;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 
 import com.fasterxml.jackson.databind.node.NullNode;
@@ -49,7 +51,7 @@ public class RecommendationController {
     @PostMapping(value = "/recommendations", produces = MediaType.APPLICATION_JSON_VALUE)
     public RecommendationView createRecommendation(@AuthenticationPrincipal Jwt jwt,
             @RequestBody(required = false) RecommendationOptions request) {
-        return recommendationService.createRecommendation(LoginUser.userId(jwt), request);
+        return recommendationService.createRecommendation(LoginUser.userId(jwt), LocalDate.now(ZoneId.of("Asia/Seoul")), request);
     }
 
     // 로그인한 사용자의 이전 추천을 참고해 다른 조합을 새 버전으로 생성한다.

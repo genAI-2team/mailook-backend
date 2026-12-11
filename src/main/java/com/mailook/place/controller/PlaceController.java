@@ -43,7 +43,7 @@ public class PlaceController {
     // [변경 전 — 2026-12-04] JWT에서 LoginUser.userId(jwt)를 추출해 조회했다.
     // [변경 후 — 2026-12-04] JWT 없이 필수 쿼리 파라미터 userId로 오늘 동선을 확인한다.
     // 이 공개 조회 API는 전달된 사용자 ID의 동선을 반환하므로 운영 시 접근 범위를 별도로 관리해야 한다.
-    // 내부 추천·분석 서비스는 HTTP/JWT 없이 getTodayRoute(userId)를 계속 직접 호출한다.
+    // 내부 추천·분석 서비스는 HTTP/JWT 없이 getDayRoute(userId, date, placeIds)를 직접 호출한다.
     // [변경 전 — 2026-12-04] 오늘 방문할 장소 목록만 응답했다.
     // [변경 후 — 2026-12-04] 동일 주소에서 집 출발·장소 도착/출발·귀가 timeline과 시간 충돌 warnings도 반환한다.
     // [변경 전 — 2026-12-08] 쿼리 파라미터 userId로 누구의 동선이든 인증 없이 조회할 수 있었다(설계에 없던 공개 조회).
@@ -57,7 +57,8 @@ public class PlaceController {
     @GetMapping("/route/today")
     public TodayRoute todayRoute(@AuthenticationPrincipal Jwt jwt,
                                  @RequestParam(name = "placeIds", required = false) List<Long> placeIds) {
-        return routeService.getTodayRoute(LoginUser.userId(jwt), placeIds);
+        // [2026-12-11] 동선 조회가 날짜를 받게 바뀌어 오늘 날짜를 넘긴다.
+        return routeService.getDayRoute(LoginUser.userId(jwt), LocalDate.now(ZoneId.of("Asia/Seoul")), placeIds);
     }
 
     // [2026-12-08] '오늘 동선 바꾸기' 후보: 등록한 활동 장소 전부와 오늘 원래 가는 곳인지(scheduled).
