@@ -74,6 +74,11 @@ public class PreferenceService {
         preferenceDao.insert(preference);
     }
 
+    // [2026-12-11] 성향 줄이 있는지. 기본 설정만 있고 성향 줄이 없는 계정을 가려낼 때 쓴다.
+    public boolean exists(Long userId) {
+        return preferenceDao.selectByUserId(userId) != null;
+    }
+
     // 보정과 민감도를 가져온다.
     public Preference getPreference(Long userId) {
         return require(userId);
